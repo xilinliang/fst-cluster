@@ -9,8 +9,12 @@ Contents
 
 All three patches were checked with "git apply --check" against akio202607 (d3884d6).
 
-Steps (in your own star-sw clone)
-  git fetch origin && git checkout -b fst-run-cluster-algo origin/akio202607
+Target: all branches and pushes go to xilinliang/star-sw ("origin").
+Nothing is pushed to, or opened against, jdbrice/star-sw-1 (read-only source of the base code).
+
+Steps (in your own star-sw clone, origin = xilinliang/star-sw)
+  git fetch origin akio202607:refs/remotes/origin/akio202607
+  git checkout -b fst-run-cluster-algo origin/akio202607
   git apply /path/to/0001-StFstClusterMaker-run-based-clustering.patch
   cons                                                  # build; see "Not yet done" below
   git add StRoot/StFstClusterMaker
