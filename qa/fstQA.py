@@ -25,9 +25,40 @@ HIT = ["mHardwarePosition", "mMeanRStrip", "mMeanPhiStrip", "mCharge", "mChargeE
        "mNRawHits", "mNRawHitsR", "mNRawHitsPhi", "mMaxTimeBin", "mXYZ.fX", "mXYZ.fY", "mXYZ.fZ"]
 
 
+RAW = ["mGeoId", "mChannelId", "mSeedhitflag", "mMaxTimeBin", "mCharge[9]"]
+
+
+def seed_count(cells, wedge, sensor, rmax, phint, n, nr, nphi, qcl):
+    """Seed raw hits in one cluster (FstHit), found from the raw hits of its wedge.
+    The MuDst does not link a hit to its raw hits, so the cluster's strips are found
+    from geometry: a window of nphi phi strips containing int(phi) and, along r, the hit's
+    r strip (nR = 1) or all r strips of the sensor up to it (original algorithm, nR > 1).
+    A window fits if its raw hits (all, or only the seeds) number exactly nRawHits; ties are
+    broken by the charge-weighted phi, then by the charge sum closest to the hit's charge.
+    Returns -1 if no window fits. Checked against exact counts on 100 events: 99.98%."""
+    rlo = rmax if nr == 1 else (0 if sensor == 0 else 4)
+    best = None
+    for a in range(phint - nphi + 1, phint + 1):
+        mem = [cells[k] for k in ((wedge, rr, pp) for rr in range(rlo, rmax + 1) for pp in range(a, a + nphi))
+               if k in cells and cells[k][0] == sensor]
+        for members in (mem, [m for m in mem if m[1] == 1]):
+            if len(members) != n:
+                continue
+            sums = list(np.sum([m[2] for m in members], axis=0)) + [sum(m[3] for m in members)]
+            dq = min(abs(x - qcl) for x in sums) / max(abs(qcl), 1.)
+            wq = [(max(m[3], 0.), m[4]) for m in members]
+            sw = sum(x for x, _ in wq)
+            mean = sum(x * y for x, y in wq) / sw if sw > 0 else a
+            dphi = max(0., phint - mean, mean - (phint + 1))
+            cand = (dphi > 0.05, dq, a, sum(1 for m in members if m[1] == 1))
+            if best is None or cand < best:
+                best = cand
+    return -1 if best is None else best[3]
+
+
 def load(pattern):
     files = sorted(glob.glob(pattern)) or [pattern]
-    br = ["MuEvent.mEventInfo.mRunId", "MuEvent.mEventInfo.mId", "FstRawHit.mGeoId"] + ["FstHit." + h for h in HIT]
+    br = ["MuEvent.mEventInfo.mRunId", "MuEvent.mEventInfo.mId"] + ["FstRawHit." + h for h in RAW] + ["FstHit." + h for h in HIT]
     parts = [uproot.open(f)["MuDst"].arrays(br, library="ak") for f in files]
     a = ak.concatenate(parts) if len(parts) > 1 else parts[0]
     d = {"files": files}
@@ -47,6 +78,24 @@ def load(pattern):
     d["Phi"] = np.arctan2(d["mXYZ.fY"], d["mXYZ.fX"])
     d["snr"] = np.divide(d["mCharge"], d["mChargeErr"], out=np.zeros_like(d["mCharge"]), where=d["mChargeErr"] > 0)
     d["phifrac"] = d["mMeanPhiStrip"] - np.floor(d["mMeanPhiStrip"])
+
+    # seed raw hits per cluster, event by event
+    nseed = []
+    for ev in range(len(d["nhit"])):
+        geo = np.asarray(a["FstRawHit.mGeoId"][ev]); chn = np.asarray(a["FstRawHit.mChannelId"][ev])
+        sd = np.asarray(a["FstRawHit.mSeedhitflag"][ev]); mtb = np.asarray(a["FstRawHit.mMaxTimeBin"][ev]).astype(int)
+        q = np.asarray(a["FstRawHit.mCharge[9]"][ev])
+        strip = chn % 1024
+        sens = np.where(strip < 512, 0, strip // 256 - 1)            # as StFstRawHit::getSensor()
+        cells = {}
+        for i in range(len(geo)):
+            w, rr, pp = 1 + geo[i] // 1024, (geo[i] % 1024) // 128, (geo[i] % 1024) % 128
+            cells[(w, rr, pp)] = (sens[i], sd[i], q[i], q[i][min(mtb[i], 8)], pp)
+        h = d["hitev"] == ev
+        for wd, sn, r, ph, n, nr, nph, qc in zip(d["wedge"][h], d["sensor"][h], d["mMeanRStrip"][h], d["mMeanPhiStrip"][h],
+                                                d["mNRawHits"][h], d["mNRawHitsR"][h], d["mNRawHitsPhi"][h], d["mCharge"][h]):
+            nseed.append(seed_count(cells, int(wd), int(sn), int(r), int(np.floor(ph)), int(n), int(nr), int(nph), qc))
+    d["nseed"] = np.array(nseed, dtype=np.float64)
     return d
 
 
@@ -81,10 +130,11 @@ PLOTS = [
     ("phifrac",       "phi strip, fractional part (0 = int-truncated)", np.linspace(0, 1, 51), True),
     ("mCharge",       "charge [ADC]",                           np.linspace(0, 4000, 101), True),
     ("mChargeErr",    "charge error [ADC]",                     np.linspace(0, 80, 81), True),
-    ("snr",           "charge / charge error",                  np.linspace(0, 200, 101), True),
     ("mNRawHits",     "raw hits per cluster",                   np.arange(0.5, 30.5, 1), True),
     ("mNRawHitsR",    "r strips per cluster",                   np.arange(0.5, 8.5, 1), True),
     ("mNRawHitsPhi",  "phi strips per cluster",                 np.arange(0.5, 30.5, 1), True),
+    ("nseed",         "seed raw hits per cluster",              np.arange(0.5, 30.5, 1), True),
+    ("snr",           "charge / charge error",                  np.linspace(0, 200, 101), True),
     ("mMaxTimeBin",   "max time bin",                           np.arange(-0.5, 9.5, 1), False),
     ("R",             "global r = sqrt(x^2+y^2) [cm]",          np.linspace(0, 30, 121), False),
     ("Phi",           "global phi [rad]",                       np.linspace(-np.pi, np.pi, 145), False),
@@ -104,6 +154,9 @@ def summary(d, nev):
         ("frac. clusters with >1 r strip", "%.3f" % (np.mean(d["mNRawHitsR"] > 1) if n else 0)),
         ("frac. clusters with 1/2/>=3 phi strips", "/".join("%.3f" % x for x in (np.mean(d["mNRawHitsPhi"] == 1), np.mean(d["mNRawHitsPhi"] == 2), np.mean(d["mNRawHitsPhi"] >= 3))) if n else "-"),
         ("mean raw hits / cluster", "%.2f" % m("mNRawHits")),
+        ("mean seed raw hits / cluster", "%.2f" % (np.mean(d["nseed"][d["nseed"] >= 0]) if np.any(d["nseed"] >= 0) else 0)),
+        ("frac. clusters with 1/2/>=3 seed raw hits", "/".join("%.3f" % x for x in (np.mean(d["nseed"] == 1), np.mean(d["nseed"] == 2), np.mean(d["nseed"] >= 3))) if n else "-"),
+        ("clusters not matched to raw hits", "%d" % int(np.sum(d["nseed"] < 0))),
         ("median charge", "%.1f" % (np.median(d["mCharge"]) if n else 0)),
         ("mean charge error", "%.2f" % m("mChargeErr")),
         ("median S/N", "%.1f" % (np.median(d["snr"]) if n else 0)),

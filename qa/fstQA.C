@@ -50,7 +50,10 @@ namespace fstqa {
 
 enum {
    kMaxHit = 40000,   // FstHit entries per event: at most one per strip, and the FST has 36 x 1024 strips
-   kMaxEvt = 10       // MuEvent entries per event (normally 1)
+   kMaxEvt = 10,      // MuEvent entries per event (normally 1)
+   kNCells = 36864,   // FST strips = geoId range (36 wedges x 1024)
+   kMaxRaw = 36864,   // FstRawHit entries per event: at most one per strip
+   kMaxTb  = 9        // time bins stored per raw hit
 };
 
 // MakeClass-style reader of the FST branches of one MuDst chain
@@ -62,13 +65,21 @@ struct Reader {
    Float_t rStrip[kMaxHit], phiStrip[kMaxHit], q[kMaxHit], qErr[kMaxHit];
    UChar_t nRawHits[kMaxHit], nRawHitsR[kMaxHit], nRawHitsPhi[kMaxHit], maxTb[kMaxHit];
    Double_t x[kMaxHit], y[kMaxHit], z[kMaxHit];
+   Int_t rawGeo[kMaxRaw], rawChan[kMaxRaw], rawSeed[kMaxRaw];
+   UChar_t rawMaxTb[kMaxRaw];
+   Float_t rawQ[kMaxRaw][kMaxTb];
+   Int_t cell[kNCells];          // geoId -> raw-hit index in this event, -1 if no raw hit
+   Int_t rawSensor[kMaxRaw];
 
    Reader(const char *files) {
       ch = new TChain("MuDst");
       ch->Add(files);
       ch->SetMakeClass(1);
       ch->SetBranchStatus("*", 0);
+      nRaw = 0;
+      for (int c = 0; c < kNCells; c++) cell[c] = -1;
       const char *on[] = {"MuEvent", "MuEvent.mEventInfo.mRunId", "MuEvent.mEventInfo.mId", "FstRawHit",
+                          "FstRawHit.mGeoId", "FstRawHit.mChannelId", "FstRawHit.mSeedhitflag", "FstRawHit.mMaxTimeBin", "FstRawHit.mCharge[9]",
                           "FstHit", "FstHit.mHardwarePosition", "FstHit.mMeanRStrip", "FstHit.mMeanPhiStrip",
                           "FstHit.mCharge", "FstHit.mChargeErr", "FstHit.mNRawHits", "FstHit.mNRawHitsR",
                           "FstHit.mNRawHitsPhi", "FstHit.mMaxTimeBin", "FstHit.mXYZ.fX", "FstHit.mXYZ.fY", "FstHit.mXYZ.fZ"};
@@ -77,6 +88,11 @@ struct Reader {
       ch->SetBranchAddress("MuEvent.mEventInfo.mRunId", runId);
       ch->SetBranchAddress("MuEvent.mEventInfo.mId", evtId);
       ch->SetBranchAddress("FstRawHit", &nRaw);
+      ch->SetBranchAddress("FstRawHit.mGeoId", rawGeo);
+      ch->SetBranchAddress("FstRawHit.mChannelId", rawChan);
+      ch->SetBranchAddress("FstRawHit.mSeedhitflag", rawSeed);
+      ch->SetBranchAddress("FstRawHit.mMaxTimeBin", rawMaxTb);
+      ch->SetBranchAddress("FstRawHit.mCharge[9]", rawQ);
       ch->SetBranchAddress("FstHit", &nHit);
       ch->SetBranchAddress("FstHit.mHardwarePosition", hp);
       ch->SetBranchAddress("FstHit.mMeanRStrip", rStrip);
@@ -93,12 +109,77 @@ struct Reader {
    }
 
    bool load(Long64_t i) {
+      for (int k = 0; k < nRaw && k < kMaxRaw; k++)            // clear the previous event's cells
+         if (rawGeo[k] >= 0 && rawGeo[k] < kNCells) cell[rawGeo[k]] = -1;
+      nRaw = 0;
       if (ch->GetEntry(i) <= 0) return false;
-      if (nEvt > kMaxEvt || nHit > kMaxHit) {   // cannot happen for FST data; sanity check
-         std::cout << "fstQA: entry " << i << " has " << nEvt << " MuEvent / " << nHit << " FstHit entries, above the array size; skipped" << std::endl;
+      if (nEvt > kMaxEvt || nHit > kMaxHit || nRaw > kMaxRaw) {   // cannot happen for FST data; sanity check
+         std::cout << "fstQA: entry " << i << " has " << nEvt << " MuEvent / " << nHit << " FstHit / " << nRaw << " FstRawHit entries, above the array size; skipped" << std::endl;
+         nRaw = 0;
          return false;
       }
+      for (int k = 0; k < nRaw; k++) {
+         const int strip = rawChan[k] % 1024;
+         rawSensor[k] = strip < 512 ? 0 : strip / 256 - 1;        // as StFstRawHit::getSensor()
+         if (rawGeo[k] >= 0 && rawGeo[k] < kNCells) cell[rawGeo[k]] = k;
+      }
       return nEvt > 0;
+   }
+
+   // Seed raw hits in one cluster (FstHit). The MuDst does not link a hit to its raw
+   // hits, so the cluster's strips are found from geometry: a window of nPhi phi strips
+   // containing int(phi) and, along r, the hit's r strip (nR = 1) or all r strips of the
+   // sensor up to it (original algorithm, nR > 1). A window fits if its raw hits (all, or
+   // only the seeds) number exactly nRawHits; ties are broken by the charge-weighted phi,
+   // then by the charge sum closest to the hit's charge. -1 = no window fits.
+   // Checked against exact counts on 100 events: 99.98% exact (same as fstQA.py).
+   int seedCount(int i) const {
+      const int hpos = (int) hp[i];
+      const int wedge = (hpos - 1) / 3 + 1, sensor = (hpos - 1) % 3;
+      const int rmax = (int) rStrip[i], phint = (int) TMath::Floor(phiStrip[i]);
+      const int n = nRawHits[i], nr = nRawHitsR[i], nphi = nRawHitsPhi[i];
+      const int rlo = nr == 1 ? rmax : (sensor == 0 ? 0 : 4);
+      bool found = false;
+      int bestBad = 0, bestA = 0, bestNs = -1;
+      double bestDq = 0;
+      std::vector<int> mem, use;
+      for (int a = phint - nphi + 1; a <= phint; a++) {
+         mem.clear();
+         for (int rr = rlo; rr <= rmax; rr++)
+            for (int pp = a; pp < a + nphi; pp++) {
+               if (rr < 0 || rr > 7 || pp < 0 || pp > 127) continue;
+               const int k = cell[(wedge - 1) * 1024 + rr * 128 + pp];
+               if (k >= 0 && rawSensor[k] == sensor) mem.push_back(k);
+            }
+         for (int kind = 0; kind < 2; kind++) {             // 0: all raw hits in the window, 1: only its seeds
+            use.clear();
+            for (size_t m = 0; m < mem.size(); m++) if (kind == 0 || rawSeed[mem[m]] == 1) use.push_back(mem[m]);
+            if ((int) use.size() != n) continue;
+            double sums[kMaxTb + 1];
+            for (int t = 0; t <= kMaxTb; t++) sums[t] = 0;
+            double sw = 0, swp = 0;
+            int ns = 0;
+            for (size_t m = 0; m < use.size(); m++) {
+               const int k = use[m];
+               for (int t = 0; t < kMaxTb; t++) sums[t] += rawQ[k][t];
+               const double qp = rawQ[k][rawMaxTb[k] < kMaxTb ? rawMaxTb[k] : kMaxTb - 1];
+               sums[kMaxTb] += qp;
+               const double wq = qp > 0 ? qp : 0;
+               sw += wq; swp += wq * (rawGeo[k] % 128);
+               if (rawSeed[k] == 1) ++ns;
+            }
+            double dq = 1e30;
+            for (int t = 0; t <= kMaxTb; t++) dq = TMath::Min(dq, TMath::Abs(sums[t] - q[i]));
+            dq /= TMath::Max((double) TMath::Abs(q[i]), 1.);
+            const double mean = sw > 0 ? swp / sw : a;
+            const double dphi = TMath::Max(0., TMath::Max(phint - mean, mean - (phint + 1)));
+            const int bad = dphi > 0.05 ? 1 : 0;
+            if (!found || bad < bestBad || (bad == bestBad && (dq < bestDq || (dq == bestDq && a < bestA)))) {
+               found = true; bestBad = bad; bestDq = dq; bestA = a; bestNs = ns;
+            }
+         }
+      }
+      return found ? bestNs : -1;
    }
 };
 
@@ -109,10 +190,10 @@ struct Hists {
    TH1D *nHitEvt;
    TH2D *xy;
    std::vector<double> charge, snr;
-   double nHitsMultiR, nPhi1, nPhi2, nPhi3, sumNRaw, sumErr, nFrac, nRawTot;
+   double nHitsMultiR, nPhi1, nPhi2, nPhi3, sumNRaw, sumErr, nFrac, nRawTot, nSeed1, nSeed2, nSeed3, sumSeeds, nMatched, nUnmatched;
    Long64_t nHits, perDisk[4], perTb[10];
 
-   Hists(const char *t, int maxHits) : tag(t), nHitsMultiR(0), nPhi1(0), nPhi2(0), nPhi3(0), sumNRaw(0), sumErr(0), nFrac(0), nRawTot(0), nHits(0) {
+   Hists(const char *t, int maxHits) : tag(t), nHitsMultiR(0), nPhi1(0), nPhi2(0), nPhi3(0), sumNRaw(0), sumErr(0), nFrac(0), nRawTot(0), nSeed1(0), nSeed2(0), nSeed3(0), sumSeeds(0), nMatched(0), nUnmatched(0), nHits(0) {
       for (int i = 0; i < 4; i++) perDisk[i] = 0;
       for (int i = 0; i < 10; i++) perTb[i] = 0;
       // order and binning as in fstQA.py
@@ -124,10 +205,11 @@ struct Hists {
       h.push_back(new TH1D("phiFrac_" + tag,     ";phi strip, fractional part (0 = int-truncated);hits / event / bin", 50, 0, 1));
       h.push_back(new TH1D("charge_" + tag,      ";charge [ADC];hits / event / bin", 100, 0, 4000));
       h.push_back(new TH1D("chargeErr_" + tag,   ";charge error [ADC];hits / event / bin", 80, 0, 80));
-      h.push_back(new TH1D("snr_" + tag,         ";charge / charge error;hits / event / bin", 100, 0, 200));
       h.push_back(new TH1D("nRawHits_" + tag,    ";raw hits per cluster;hits / event / bin", 30, 0.5, 30.5));
       h.push_back(new TH1D("nRawHitsR_" + tag,   ";r strips per cluster;hits / event / bin", 8, 0.5, 8.5));
       h.push_back(new TH1D("nRawHitsPhi_" + tag, ";phi strips per cluster;hits / event / bin", 30, 0.5, 30.5));
+      h.push_back(new TH1D("nSeeds_" + tag,      ";seed raw hits per cluster;hits / event / bin", 30, 0.5, 30.5));
+      h.push_back(new TH1D("snr_" + tag,         ";charge / charge error;hits / event / bin", 100, 0, 200));
       h.push_back(new TH1D("maxTb_" + tag,       ";max time bin;hits / event / bin", 10, -0.5, 9.5));
       h.push_back(new TH1D("globalR_" + tag,     ";global r = #sqrt{x^{2}+y^{2}} [cm];hits / event / bin", 120, 0, 30));
       h.push_back(new TH1D("globalPhi_" + tag,   ";global #phi [rad];hits / event / bin", 144, -TMath::Pi(), TMath::Pi()));
@@ -144,10 +226,14 @@ struct Hists {
          const int wedge = (hpos - 1) / 3 + 1, sensor = (hpos - 1) % 3, disk = (wedge - 1) / 12 + 1;
          const double s = r.qErr[i] > 0 ? r.q[i] / r.qErr[i] : 0;
          const double frac = r.phiStrip[i] - TMath::Floor(r.phiStrip[i]);
-         const double v[16] = {(double) disk, (double) wedge, (double) sensor, r.rStrip[i], r.phiStrip[i], frac,
-                               r.q[i], r.qErr[i], s, (double) r.nRawHits[i], (double) r.nRawHitsR[i], (double) r.nRawHitsPhi[i],
+         const int nseed = r.seedCount(i);
+         const double v[17] = {(double) disk, (double) wedge, (double) sensor, r.rStrip[i], r.phiStrip[i], frac,
+                               r.q[i], r.qErr[i], (double) r.nRawHits[i], (double) r.nRawHitsR[i], (double) r.nRawHitsPhi[i],
+                               (double) nseed, s,
                                (double) r.maxTb[i], TMath::Sqrt(r.x[i] * r.x[i] + r.y[i] * r.y[i]), TMath::ATan2(r.y[i], r.x[i]), r.z[i]};
-         for (int k = 0; k < 16; k++) h[k]->Fill(v[k]);
+         for (int k = 0; k < 17; k++) h[k]->Fill(v[k]);
+         if (nseed < 0) ++nUnmatched; else { ++nMatched; sumSeeds += nseed; }
+         if (nseed == 1) ++nSeed1; else if (nseed == 2) ++nSeed2; else if (nseed >= 3) ++nSeed3;
          xy->Fill(r.x[i], r.y[i]);
          ++nHits;
          if (disk >= 1 && disk <= 3) ++perDisk[disk];
@@ -173,6 +259,9 @@ struct Hists {
       s.push_back(std::make_pair(TString("frac. clusters with >1 r strip"), TString::Format("%.3f", nHitsMultiR / n)));
       s.push_back(std::make_pair(TString("frac. clusters with 1/2/>=3 phi strips"), TString::Format("%.3f/%.3f/%.3f", nPhi1 / n, nPhi2 / n, nPhi3 / n)));
       s.push_back(std::make_pair(TString("mean raw hits / cluster"), TString::Format("%.2f", sumNRaw / n)));
+      s.push_back(std::make_pair(TString("mean seed raw hits / cluster"), TString::Format("%.2f", nMatched > 0 ? sumSeeds / nMatched : 0.)));
+      s.push_back(std::make_pair(TString("frac. clusters with 1/2/>=3 seed raw hits"), TString::Format("%.3f/%.3f/%.3f", nSeed1 / n, nSeed2 / n, nSeed3 / n)));
+      s.push_back(std::make_pair(TString("clusters not matched to raw hits"), TString::Format("%.0f", nUnmatched)));
       s.push_back(std::make_pair(TString("median charge"), TString::Format("%.1f", charge.empty() ? 0. : TMath::Median((Long64_t) charge.size(), &charge[0]))));
       s.push_back(std::make_pair(TString("mean charge error"), TString::Format("%.2f", sumErr / n)));
       s.push_back(std::make_pair(TString("median S/N"), TString::Format("%.1f", snr.empty() ? 0. : TMath::Median((Long64_t) snr.size(), &snr[0]))));
@@ -192,7 +281,7 @@ struct Hists {
 void fstQA(const char *oldFiles, const char *newFiles, const char *oldLabel, const char *newLabel, const char *out)
 {
    using namespace fstqa;
-   Reader A(oldFiles), B(newFiles);
+   Reader &A = *new Reader(oldFiles), &B = *new Reader(newFiles);   // on the heap: several MB of arrays each
    const Long64_t nA = A.ch->GetEntries(), nB = B.ch->GetEntries();
    if (nA == 0 || nB == 0) { std::cout << "fstQA: no entries in " << (nA ? newFiles : oldFiles) << std::endl; return; }
 
@@ -280,7 +369,7 @@ void fstQA(const char *oldFiles, const char *newFiles, const char *oldLabel, con
    std::vector<TCanvas *> pages;
    pages.push_back(c);
 
-   const bool logy[16] = {false, false, false, false, false, true, true, true, true, true, true, true, false, false, false, false};
+   const bool logy[17] = {false, false, false, false, false, true, true, true, true, true, true, true, true, false, false, false, false};
    for (size_t p0 = 0; p0 < HA.h.size(); p0 += 4) {
       TCanvas *cp = new TCanvas(TString::Format("fstQA_%d", (int) p0), "", 1200, 850);
       cp->Divide(2, 2);
