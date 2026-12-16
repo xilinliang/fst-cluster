@@ -5,8 +5,9 @@ cluster algorithms (e.g. original scan-radius vs StFstRunClusterAlgo). Two equiv
   fstQA.py  Python (uproot), no ROOT needed
 
 Usage (csh, e.g. on the outputs of runFstCompare.sh):
-  root -b -q 'fstQA.C("fstclu_scanorig/*.MuDst.root", "fstclu_run/*.MuDst.root", "scan-radius", "run-based", "fstQA")'
-     ROOT5 / CINT: run it compiled, 'fstQA.C+(...)'
+  root4star -b -q 'fstQA.C+("fstclu_scanorig/*.MuDst.root", "fstclu_run/*.MuDst.root", "scan-radius", "run-based", "fstQA")'
+     ROOT5 / root4star: the "+" is required (ACLiC compiles it; run without "+" it only prints a reminder).
+     ROOT6: with or without "+".
   python3 fstQA.py "fstclu_scanorig/*.MuDst.root" "fstclu_run/*.MuDst.root" --labels scan-radius run-based --out fstQA
      first time: pip3 install --user uproot awkward matplotlib
 
@@ -22,4 +23,5 @@ different raw-hit count; otherwise the two files did not see the same raw hits.
 
 Checks done (2026-12-16): fstQA.py run on st_fwd_23072034_raw_5500027 (100 events) against itself
 and against a modified copy; fstQA.C run through stand-in ROOT classes on the same data gives a
-summary identical to fstQA.py. fstQA.C has not been run in real ROOT yet.
+summary identical to fstQA.py. First real run (ROOT 5.34, interpreted) failed in CINT; since
+2026-12-16 the macro compiles itself under ROOT5 with "+" and hides its internals from rootcint.

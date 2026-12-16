@@ -6,11 +6,28 @@
 // needed: runs in plain root or root4star, ROOT5 or ROOT6.
 //
 //   root -b -q 'fstQA.C("old.MuDst.root", "new.MuDst.root", "scan-radius", "run-based", "fstQA")'
-//   (wildcards allowed: "old/*.MuDst.root"; with ROOT5/CINT run it compiled: 'fstQA.C+(...)')
+//   (wildcards allowed: "old/*.MuDst.root")
+// ROOT5 / root4star (CINT) must compile it with ACLiC -- note the "+":
+//   root4star -b -q 'fstQA.C+("old.MuDst.root", "new.MuDst.root", "scan-radius", "run-based", "fstQA")'
+// Run interpreted under CINT, it only prints this reminder. ROOT6 works either way.
 //
 // Output: <out>.pdf (overlays normalised per event), <out>.root (histograms),
 //         <out>_summary.txt
 // Events are matched by (run id, event id); hits of unmatched events are ignored.
+
+#if defined(__CINT__) && !defined(__MAKECINT__) && !defined(__CLING__)
+// ROOT5 interpreter: CINT cannot run this macro, ask for the compiled version
+void fstQA(const char * = "", const char * = "", const char * = "old", const char * = "new", const char * = "fstQA")
+{
+   cout << "fstQA: with ROOT5 run it compiled (note the +):  root4star -b -q 'fstQA.C+(\"old.MuDst.root\", \"new.MuDst.root\", \"scan-radius\", \"run-based\", \"fstQA\")'" << endl;
+}
+#else
+
+// the only symbol the ACLiC dictionary needs; the implementation is hidden from rootcint (ROOT5)
+void fstQA(const char *oldFiles, const char *newFiles,
+           const char *oldLabel = "old", const char *newLabel = "new", const char *out = "fstQA");
+
+#if !defined(__MAKECINT__) || defined(__CLING__)
 
 #include "TChain.h"
 #include "TBranch.h"
@@ -31,8 +48,10 @@
 
 namespace fstqa {
 
-const Int_t kMaxHit = 40000;   // FstHit entries per event: at most one per strip, and the FST has 36 x 1024 strips
-const Int_t kMaxEvt = 10;      // MuEvent entries per event (normally 1)
+enum {
+   kMaxHit = 40000,   // FstHit entries per event: at most one per strip, and the FST has 36 x 1024 strips
+   kMaxEvt = 10       // MuEvent entries per event (normally 1)
+};
 
 // MakeClass-style reader of the FST branches of one MuDst chain
 struct Reader {
@@ -170,8 +189,7 @@ struct Hists {
 } // namespace fstqa
 
 
-void fstQA(const char *oldFiles, const char *newFiles,
-           const char *oldLabel = "old", const char *newLabel = "new", const char *out = "fstQA")
+void fstQA(const char *oldFiles, const char *newFiles, const char *oldLabel, const char *newLabel, const char *out)
 {
    using namespace fstqa;
    Reader A(oldFiles), B(newFiles);
@@ -295,3 +313,6 @@ void fstQA(const char *oldFiles, const char *newFiles,
    fout->Write();
    std::cout << "\nwrote " << out << ".pdf, " << out << ".root and " << out << "_summary.txt" << std::endl;
 }
+
+#endif // implementation
+#endif // not interpreted CINT
