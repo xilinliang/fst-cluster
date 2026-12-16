@@ -1,0 +1,13 @@
+diff --git a/StRoot/StFstClusterMaker/StFstIClusterAlgo.h b/StRoot/StFstClusterMaker/StFstIClusterAlgo.h
+index bffa9fc..d93c8ce 100644
+--- a/StRoot/StFstClusterMaker/StFstIClusterAlgo.h
++++ b/StRoot/StFstClusterMaker/StFstIClusterAlgo.h
+@@ -33,4 +33,7 @@ protected:
+    UChar_t mTimeBin;
+ };
+ 
++// A pure-virtual destructor still needs a definition: every derived destructor calls it.
++inline StFstIClusterAlgo::~StFstIClusterAlgo() {}
++
+ #endif
+\ No newline at end of file

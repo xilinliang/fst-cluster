@@ -1,0 +1,13 @@
+FST: add StFstRunClusterAlgo; scan-radius no longer merges across r
+
+- New StFstRunClusterAlgo (clustering type 3): per (sensor, r strip) runs of
+  contiguous phi strips containing a seed, optional neighbour/seed S/N cuts,
+  split at local minima, seed time-bin window, charge-weighted float phi,
+  quadrature charge error. All cuts have setters; defaults apply no extra cut.
+- StFstScanRadiusClusterAlgo: new setMergeAcrossR(), default false = no merging
+  of different r strips (step 1) and phi merging only within the same r strip
+  (step 2); true restores the original behaviour. Also fixes the use-after-free
+  in step 1, the max-ADC pick, and iterator handling after erase in step 2.
+  Public destructor and ClassDef added so macros can create/configure it.
+- macros/runFstRunCluster.C (algo 0-3) and macros/runFstCompare.sh for
+  old-vs-new comparisons on the same DAQ file.

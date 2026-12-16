@@ -1,0 +1,32 @@
+# fst-cluster
+
+Development area for a new cluster algorithm for the STAR Forward Silicon Tracker (FST):
+`StFstRunClusterAlgo`, meant to replace `StFstScanRadiusClusterAlgo` in
+`StRoot/StFstClusterMaker` (star-sw, branch `akio202607` of jdbrice/star-sw-1).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `StFstRunClusterAlgo.h/.cxx` | New run-based algorithm (clustering type 3) |
+| `StFstScanRadiusClusterAlgo.h/.cxx` | Scan-radius algorithm with `setMergeAcrossR()` (default: no merging across r) |
+| `runFstRunCluster.C` | bfc macro: swap the algorithm before `Init()` (algo 0-3) |
+| `bfc.C`, `runFstCompare.sh` | Local bfc.C with the `FSTCLU_ALGO` hook, and a script running one DAQ file per algorithm |
+| `toy_test.cxx`, `test_scanradius.cxx`, `toy_stubs/` | Logic tests with stand-in STAR classes (no STAR needed) |
+| `data_test/` | Run all algorithms on the FST raw hits stored in a MuDst and compare (see its README) |
+| `github_upload/` | Patches against star-sw `akio202607` and the same files in `StRoot/` layout |
+
+## Toy tests
+
+```bash
+cp StFstRunClusterAlgo.h toy_stubs/StFstClusterMaker/
+g++ -std=c++11 -Itoy_stubs toy_test.cxx StFstRunClusterAlgo.cxx toy_stubs/StFstIClusterAlgo.cxx -o toy_test && ./toy_test
+rm toy_stubs/StFstClusterMaker/StFstRunClusterAlgo.h
+g++ -std=c++11 -Itoy_stubs -I. test_scanradius.cxx StFstScanRadiusClusterAlgo.cxx toy_stubs/StFstScanRadiusOrig.cxx toy_stubs/StFstIClusterAlgo.cxx -o test_scanradius && ./test_scanradius
+```
+
+## Status
+
+- Toy tests pass; both algorithms compile against the real StEvent/StFstUtil headers.
+- On st_fwd_23072034_raw_5500027 (100 events) the original algorithm reproduces the MuDst FstHits 8800/8800.
+- Not yet built with cons in star-sw or run in root4star.

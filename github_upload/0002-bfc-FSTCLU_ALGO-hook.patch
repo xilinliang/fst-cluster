@@ -1,0 +1,133 @@
+diff --git a/StRoot/macros/bfc.C b/StRoot/macros/bfc.C
+index 3c7538f..1016dad 100644
+--- a/StRoot/macros/bfc.C
++++ b/StRoot/macros/bfc.C
+@@ -6,9 +6,30 @@
+ //                  and V. Fine                                         //
+ //                                                                      //
+ // $Id: bfc.C,v 1.194 2020/04/12 20:24:18 perev Exp $
++//                                                                      //
++// FST cluster-algorithm test hook (fst-cluster project, 2026-12-15):   //
++// set these environment variables before root4star; nothing changes   //
++// when FSTCLU_ALGO is unset. Applied after the makers are created and  //
++// before chain->Init(), i.e. before StFstClusterMaker::Init() would    //
++// create its default algorithm.                                        //
++//   FSTCLU_ALGO = run      : StFstRunClusterAlgo (clustering type 3)   //
++//                 scan     : StFstScanRadiusClusterAlgo,               //
++//                            setMergeAcrossR(false) (no r merging)     //
++//                 scanorig : StFstScanRadiusClusterAlgo,               //
++//                            setMergeAcrossR(true) (original akio202607)//
++//   FSTCLU_SPLIT = 0|1     : StFstClusterMaker::setClusterSplitFlag    //
++// StFstRunClusterAlgo cuts (unset = the class defaults):               //
++//   FSTCLU_NEIGHBOR_SNR, FSTCLU_SEED_SNR, FSTCLU_TBMIN, FSTCLU_TBMAX,   //
++//   FSTCLU_VALLEY, FSTCLU_MAXTBDIFF                                    //
++// Example:                                                             //
++//   FSTCLU_ALGO=run root4star -b -q \                                  //
++//     'bfc.C(1,100,"<chain>","st_fwd_23072034_raw_5500027.daq")'       //
++// "scan"/"scanorig" need the modified StFstScanRadiusClusterAlgo       //
++// (with setMergeAcrossR) built in your star-sw.                        //
+ //////////////////////////////////////////////////////////////////////////
+-class StBFChain;        
++class StBFChain;
+ class StMessMgr;
++class StMaker;
+ 
+ #pragma cling load("StarRoot")
+ #pragma cling load("St_base")
+@@ -41,6 +62,7 @@ StBFChain* chain = 0;
+ //_________________ Prototypes _______________________________________________
+ void Usage();
+ void Load(const Char_t *options="");
++Int_t ConfigureFstClusterAlgo();
+ //TString defChain("y2010,gstar,Test.default.Fast.ITTF,NosvtIT,NossdIT,-sfs,-ssdFast");
+ TString defChain("y2010,gstar,Test.default.ITTF,NosvtIT,NossdIT,-sfs,-ssdFast,sdt20100107.110000");
+ void bfc(Int_t First, Int_t Last,const Char_t *Chain = defChain + ",Display",
+@@ -171,6 +193,11 @@ void bfc(Int_t First, Int_t Last,
+   }
+   StMaker::lsMakers(chain);
+   if (Last < 0) return;
++  // FST cluster-algorithm test hook (see header); does nothing if FSTCLU_ALGO is unset
++  if (ConfigureFstClusterAlgo() != kStOk) {
++    gMessMgr->Error() << "bfc: FST cluster algorithm configuration failed" << endm;
++    gSystem->Exit(1);
++  }
+   StMaker *dbMk = chain->GetMaker("db");
+   if (dbMk) dbMk->SetDebug(1);
+ #if 0
+@@ -239,6 +266,76 @@ void bfc(Int_t Last,
+   bfc(1,Last,Chain,infile,outfile,TreeFile);
+ }
+ //____________________________________________________________
++// FST cluster-algorithm test hook. Classes from StFstClusterMaker are only
++// reached through gROOT->ProcessLine, so this macro still parses (ROOT5/ROOT6)
++// before the chain has loaded their libraries.
++Int_t ConfigureFstClusterAlgo()
++{
++  TString algo(gSystem->Getenv("FSTCLU_ALGO") ? gSystem->Getenv("FSTCLU_ALGO") : "");
++  algo.ToLower();
++  TString split(gSystem->Getenv("FSTCLU_SPLIT") ? gSystem->Getenv("FSTCLU_SPLIT") : "");
++  if (algo == "" && split == "") return kStOk;          // nothing requested: chain default
++
++  StMaker *mk = chain->GetMakerInheritsFrom("StFstClusterMaker");
++  if (!mk) mk = chain->GetMaker("fst_cluster");
++  if (!mk) {
++    gMessMgr->Error() << "ConfigureFstClusterAlgo: no StFstClusterMaker in this chain (add the fst option)" << endm;
++    return kStErr;
++  }
++
++  TString splitCmd, cmd;
++  if (split != "") {
++    if (split != "0" && split != "1") {
++      gMessMgr->Error() << "ConfigureFstClusterAlgo: FSTCLU_SPLIT must be 0 or 1, got '" << split.Data() << "'" << endm;
++      return kStErr;
++    }
++    splitCmd = Form("((StFstClusterMaker*)%p)->setClusterSplitFlag(%s);", (void *) mk, split == "1" ? "true" : "false");
++  }
++
++  if (algo == "run") {
++    cmd += "{ StFstRunClusterAlgo *fstAlgo = new StFstRunClusterAlgo();";
++    const Char_t *v;
++    if ((v = gSystem->Getenv("FSTCLU_NEIGHBOR_SNR"))) cmd += Form(" fstAlgo->setNeighborSnrCut(%g);", TString(v).Atof());
++    if ((v = gSystem->Getenv("FSTCLU_SEED_SNR")))     cmd += Form(" fstAlgo->setSeedSnrCut(%g);", TString(v).Atof());
++    if ((v = gSystem->Getenv("FSTCLU_VALLEY")))       cmd += Form(" fstAlgo->setSplitValleyFraction(%g);", TString(v).Atof());
++    if ((v = gSystem->Getenv("FSTCLU_MAXTBDIFF")))    cmd += Form(" fstAlgo->setMaxTimeBinDiff(%d);", TString(v).Atoi());
++    const Char_t *tbMin = gSystem->Getenv("FSTCLU_TBMIN"), *tbMax = gSystem->Getenv("FSTCLU_TBMAX");
++    if (tbMin || tbMax) {
++      if (!tbMin || !tbMax) {
++        gMessMgr->Error() << "ConfigureFstClusterAlgo: set both FSTCLU_TBMIN and FSTCLU_TBMAX" << endm;
++        return kStErr;
++      }
++      cmd += Form(" fstAlgo->setTimeWindow(%d, %d);", TString(tbMin).Atoi(), TString(tbMax).Atoi());
++    }
++    cmd += Form(" ((StFstClusterMaker*)%p)->setClusterAlgo(fstAlgo); }", (void *) mk);
++  }
++  else if (algo == "scan" || algo == "scanorig") {
++    cmd += Form("{ StFstScanRadiusClusterAlgo *fstAlgo = new StFstScanRadiusClusterAlgo();"
++                " fstAlgo->setMergeAcrossR(%s);"
++                " ((StFstClusterMaker*)%p)->setClusterAlgo(fstAlgo); }",
++                algo == "scanorig" ? "true" : "false", (void *) mk);
++  }
++  else if (algo != "") {
++    gMessMgr->Error() << "ConfigureFstClusterAlgo: unknown FSTCLU_ALGO '" << algo.Data() << "' (use run, scan or scanorig)" << endm;
++    return kStErr;
++  }
++
++  // one interpreter call per command (safe for both CINT and cling)
++  const TString *cmds[2] = {&splitCmd, &cmd};
++  for (Int_t i = 0; i < 2; i++) {
++    if (*cmds[i] == "") continue;
++    gMessMgr->QAInfo() << "ConfigureFstClusterAlgo: " << cmds[i]->Data() << endm;
++    Int_t err = 0;
++    gROOT->ProcessLine(cmds[i]->Data(), &err);
++    if (err) {
++      gMessMgr->Error() << "ConfigureFstClusterAlgo: interpreter error " << err
++                        << " (is the requested algorithm built in this star-sw?)" << endm;
++      return kStErr;
++    }
++  }
++  return kStOk;
++}
++//____________________________________________________________
+ void Usage() {
+   printf ("============= \t U S A G E =============\n");
+   printf ("bfc(Int_t First,Int_t Last,const Char_t *Chain,const Char_t *infile,const Char_t *outfile,const Char_t *TreeFile)\n");

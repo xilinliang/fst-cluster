@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+
+# build products of the toy tests and data_test
+toy_test
+test_scanradius
+data_test/run_data
+data_test/stubs_run/
+*.o
+*.so
+
+# generated data (re-create with data_test/export_mudst.py and run_data)
+data_test/rawhits.txt
+data_test/fsthits.txt
+data_test/clusters_*.txt
+*.root
+
+# bfc run folders from runFstCompare.sh
+fstclu_*/
+
+# superseded by github_upload/0001-...patch
+StFstScanRadiusClusterAlgo.patch

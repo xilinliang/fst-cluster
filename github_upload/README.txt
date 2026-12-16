@@ -1,0 +1,68 @@
+FST clustering changes, prepared for star-sw (base: jdbrice/star-sw-1, branch akio202607, d3884d6)
+=============================================================================================
+
+Contents
+  0001-StFstClusterMaker-run-based-clustering.patch   commit 1 (StRoot/StFstClusterMaker)
+  0002-bfc-FSTCLU_ALGO-hook.patch                      commit 2 (StRoot/macros/bfc.C)
+  0003-OPTIONAL-define-StFstIClusterAlgo-destructor.patch   NOT applied by default, see below
+  tree/                                                the same changed files in repo layout (copy instead of patching)
+
+All three patches were checked with "git apply --check" against akio202607 (d3884d6).
+
+Steps (in your own star-sw clone)
+  git fetch origin && git checkout -b fst-run-cluster-algo origin/akio202607
+  git apply /path/to/0001-StFstClusterMaker-run-based-clustering.patch
+  cons                                                  # build; see "Not yet done" below
+  git add StRoot/StFstClusterMaker
+  git commit -F - <<'EOF'
+FST: add StFstRunClusterAlgo; scan-radius no longer merges across r
+
+- New StFstRunClusterAlgo (clustering type 3): per (sensor, r strip) runs of
+  contiguous phi strips containing a seed, optional neighbour/seed S/N cuts,
+  split at local minima, seed time-bin window, charge-weighted float phi,
+  quadrature charge error. All cuts have setters; defaults apply no extra cut.
+- StFstScanRadiusClusterAlgo: new setMergeAcrossR(), default false = no merging
+  of different r strips (step 1) and phi merging only within the same r strip
+  (step 2); true restores the original behaviour. Also fixes the use-after-free
+  in step 1, the max-ADC pick, and iterator handling after erase in step 2.
+  Public destructor and ClassDef added so macros can create/configure it.
+- macros/runFstRunCluster.C (algo 0-3) and macros/runFstCompare.sh for
+  old-vs-new comparisons on the same DAQ file.
+EOF
+  git apply /path/to/0002-bfc-FSTCLU_ALGO-hook.patch
+  git add StRoot/macros/bfc.C
+  git commit -F - <<'EOF'
+bfc.C: optional FSTCLU_ALGO hook to choose the FST clustering algorithm
+
+Reads FSTCLU_ALGO (run | scan | scanorig), FSTCLU_SPLIT and FSTCLU_* cut
+variables after Instantiate() and before Init(). Does nothing when they are
+unset, so default bfc behaviour is unchanged.
+EOF
+  git push -u origin fst-run-cluster-algo
+
+Decisions for you before pushing
+  * 0002 changes the shared StRoot/macros/bfc.C (inert unless FSTCLU_* is set).
+    If you'd rather not touch bfc.C, skip 0002: runFstRunCluster.C does the same
+    job without it (runFstCompare.sh needs 0002).
+  * 0003: ~StFstIClusterAlgo() is declared pure virtual (StFstIClusterAlgo.h:23)
+    but defined nowhere, so deleting any algorithm needs a symbol that does not
+    exist (an issue today too: StFstClusterMaker's destructor deletes the algorithm).
+    0003 adds an inline empty definition in the header; StFstIClusterAlgo.cxx stays
+    unchanged. Apply it only if you agree to touch the base-class header.
+  * Default behaviour change: StFstScanRadiusClusterAlgo is the chain default
+    (StFstClusterMaker.cxx:97), so with 0001 the standard FST hits change (no
+    r merging) for everyone using the branch. To keep the old default, set the
+    constructor's mMergeAcrossR to true.
+
+Checked so far
+  * Both algorithms compile against the real StEvent/StFstUtil headers of
+    akio202607 (ROOT and logger classes stubbed).
+  * Toy tests (fst-cluster/toy_test.cxx, test_scanradius.cxx): all pass.
+  * Data: on st_fwd_23072034_raw_5500027 (100 events) the original algorithm
+    reproduces the MuDst FstHits 8800/8800 (fst-cluster/data_test).
+
+Not yet done
+  * cons build in star-sw (ROOT dictionary generation for the ClassDef classes).
+  * root4star run of bfc.C / the macros.
+  * StFstHitMaker still truncates phi to int and sets no position error.
+The toy tests, stubs and data_test scripts stay in fst-cluster/ (not part of the push).

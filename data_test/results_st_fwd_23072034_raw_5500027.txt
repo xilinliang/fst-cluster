@@ -1,0 +1,5 @@
+A vs MuDst FstHit: 8800 FstHits, 8800 A clusters, 8800 identical
+raw hits 23618 (seeds 12646); noisy 64-strip blocks (>=32 hits): 49 in 32 events
+A original scan-radius     clusters   8800 (88.0/ev)  nR>1 22.4%  nPhi 1/2/>=3: 85.9/12.2/ 1.9%  max nRaw 66  raw hits used 14080  q median  395  in noisy blocks  0.9%  maxTb 0/1/2: 2690/4311/1799
+B scan-radius, no r merge  clusters  10675 (106.8/ev)  nR>1  0.0%  nPhi 1/2/>=3: 92.8/ 5.2/ 2.0%  max nRaw 17  raw hits used 12646  q median  334  in noisy blocks  3.0%  maxTb 0/1/2: 3235/5251/2189
+C StFstRunClusterAlgo      clusters  10565 (105.7/ev)  nR>1  0.0%  nPhi 1/2/>=3: 88.3/ 8.6/ 3.0%  max nRaw 18  raw hits used 13778  q median  342  in noisy blocks  1.9%  maxTb 0/1/2: 3198/5216/2151
