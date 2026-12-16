@@ -1,16 +1,16 @@
 # fst-cluster
 
 Development area for a new cluster algorithm for the STAR Forward Silicon Tracker (FST):
-`StFstRunClusterAlgo`, meant to replace `StFstScanRadiusClusterAlgo` in
+`StFstStripGroupClusterAlgo`, meant to replace `StFstScanRadiusClusterAlgo` in
 `StRoot/StFstClusterMaker` (star-sw, branch `akio202607` of jdbrice/star-sw-1).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `StFstRunClusterAlgo.h/.cxx` | New run-based algorithm (clustering type 3) |
+| `StFstStripGroupClusterAlgo.h/.cxx` | New strip-group algorithm (clustering type 3): contiguous hit φ strips at one r strip |
 | `StFstScanRadiusClusterAlgo.h/.cxx` | Scan-radius algorithm with `setMergeAcrossR()` (default: no merging across r) |
-| `runFstRunCluster.C` | bfc macro: swap the algorithm before `Init()` (algo 0-3) |
+| `runFstStripGroupCluster.C` | bfc macro: swap the algorithm before `Init()` (algo 0-3) |
 | `bfc.C`, `runFstCompare.sh` | Local bfc.C with the `FSTCLU_ALGO` hook, and a script running one DAQ file per algorithm |
 | `toy_test.cxx`, `test_scanradius.cxx`, `toy_stubs/` | Logic tests with stand-in STAR classes (no STAR needed) |
 | `data_test/` | Run all algorithms on the FST raw hits stored in a MuDst and compare (see its README) |
@@ -20,9 +20,9 @@ Development area for a new cluster algorithm for the STAR Forward Silicon Tracke
 ## Toy tests
 
 ```bash
-cp StFstRunClusterAlgo.h toy_stubs/StFstClusterMaker/
-g++ -std=c++11 -Itoy_stubs toy_test.cxx StFstRunClusterAlgo.cxx toy_stubs/StFstIClusterAlgo.cxx -o toy_test && ./toy_test
-rm toy_stubs/StFstClusterMaker/StFstRunClusterAlgo.h
+cp StFstStripGroupClusterAlgo.h toy_stubs/StFstClusterMaker/
+g++ -std=c++11 -Itoy_stubs toy_test.cxx StFstStripGroupClusterAlgo.cxx toy_stubs/StFstIClusterAlgo.cxx -o toy_test && ./toy_test
+rm toy_stubs/StFstClusterMaker/StFstStripGroupClusterAlgo.h
 g++ -std=c++11 -Itoy_stubs -I. test_scanradius.cxx StFstScanRadiusClusterAlgo.cxx toy_stubs/StFstScanRadiusOrig.cxx toy_stubs/StFstIClusterAlgo.cxx -o test_scanradius && ./test_scanradius
 ```
 

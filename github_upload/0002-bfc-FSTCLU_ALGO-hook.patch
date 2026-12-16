@@ -1,8 +1,8 @@
 diff --git a/StRoot/macros/bfc.C b/StRoot/macros/bfc.C
-index 3c7538f..1016dad 100644
+index 3c7538fb..9a642c5c 100644
 --- a/StRoot/macros/bfc.C
 +++ b/StRoot/macros/bfc.C
-@@ -6,9 +6,30 @@
+@@ -6,9 +6,31 @@
  //                  and V. Fine                                         //
  //                                                                      //
  // $Id: bfc.C,v 1.194 2020/04/12 20:24:18 perev Exp $
@@ -12,17 +12,18 @@ index 3c7538f..1016dad 100644
 +// when FSTCLU_ALGO is unset. Applied after the makers are created and  //
 +// before chain->Init(), i.e. before StFstClusterMaker::Init() would    //
 +// create its default algorithm.                                        //
-+//   FSTCLU_ALGO = run      : StFstRunClusterAlgo (clustering type 3)   //
++//   FSTCLU_ALGO = group    : StFstStripGroupClusterAlgo (type 3)       //
++//                 ("run" is still accepted, the algorithm's old name) //
 +//                 scan     : StFstScanRadiusClusterAlgo,               //
 +//                            setMergeAcrossR(false) (no r merging)     //
 +//                 scanorig : StFstScanRadiusClusterAlgo,               //
 +//                            setMergeAcrossR(true) (original akio202607)//
 +//   FSTCLU_SPLIT = 0|1     : StFstClusterMaker::setClusterSplitFlag    //
-+// StFstRunClusterAlgo cuts (unset = the class defaults):               //
++// StFstStripGroupClusterAlgo cuts (unset = the class defaults):        //
 +//   FSTCLU_NEIGHBOR_SNR, FSTCLU_SEED_SNR, FSTCLU_TBMIN, FSTCLU_TBMAX,   //
 +//   FSTCLU_VALLEY, FSTCLU_MAXTBDIFF                                    //
 +// Example:                                                             //
-+//   FSTCLU_ALGO=run root4star -b -q \                                  //
++//   FSTCLU_ALGO=group root4star -b -q \                                //
 +//     'bfc.C(1,100,"<chain>","st_fwd_23072034_raw_5500027.daq")'       //
 +// "scan"/"scanorig" need the modified StFstScanRadiusClusterAlgo       //
 +// (with setMergeAcrossR) built in your star-sw.                        //
@@ -34,7 +35,7 @@ index 3c7538f..1016dad 100644
  
  #pragma cling load("StarRoot")
  #pragma cling load("St_base")
-@@ -41,6 +62,7 @@ StBFChain* chain = 0;
+@@ -41,6 +63,7 @@ StBFChain* chain = 0;
  //_________________ Prototypes _______________________________________________
  void Usage();
  void Load(const Char_t *options="");
@@ -42,7 +43,7 @@ index 3c7538f..1016dad 100644
  //TString defChain("y2010,gstar,Test.default.Fast.ITTF,NosvtIT,NossdIT,-sfs,-ssdFast");
  TString defChain("y2010,gstar,Test.default.ITTF,NosvtIT,NossdIT,-sfs,-ssdFast,sdt20100107.110000");
  void bfc(Int_t First, Int_t Last,const Char_t *Chain = defChain + ",Display",
-@@ -171,6 +193,11 @@ void bfc(Int_t First, Int_t Last,
+@@ -171,6 +194,11 @@ void bfc(Int_t First, Int_t Last,
    }
    StMaker::lsMakers(chain);
    if (Last < 0) return;
@@ -54,7 +55,7 @@ index 3c7538f..1016dad 100644
    StMaker *dbMk = chain->GetMaker("db");
    if (dbMk) dbMk->SetDebug(1);
  #if 0
-@@ -239,6 +266,76 @@ void bfc(Int_t Last,
+@@ -239,6 +267,76 @@ void bfc(Int_t Last,
    bfc(1,Last,Chain,infile,outfile,TreeFile);
  }
  //____________________________________________________________
@@ -84,8 +85,8 @@ index 3c7538f..1016dad 100644
 +    splitCmd = Form("((StFstClusterMaker*)%p)->setClusterSplitFlag(%s);", (void *) mk, split == "1" ? "true" : "false");
 +  }
 +
-+  if (algo == "run") {
-+    cmd += "{ StFstRunClusterAlgo *fstAlgo = new StFstRunClusterAlgo();";
++  if (algo == "group" || algo == "run") {   // "run": old name of the strip-group algorithm
++    cmd += "{ StFstStripGroupClusterAlgo *fstAlgo = new StFstStripGroupClusterAlgo();";
 +    const Char_t *v;
 +    if ((v = gSystem->Getenv("FSTCLU_NEIGHBOR_SNR"))) cmd += Form(" fstAlgo->setNeighborSnrCut(%g);", TString(v).Atof());
 +    if ((v = gSystem->Getenv("FSTCLU_SEED_SNR")))     cmd += Form(" fstAlgo->setSeedSnrCut(%g);", TString(v).Atof());
@@ -108,7 +109,7 @@ index 3c7538f..1016dad 100644
 +                algo == "scanorig" ? "true" : "false", (void *) mk);
 +  }
 +  else if (algo != "") {
-+    gMessMgr->Error() << "ConfigureFstClusterAlgo: unknown FSTCLU_ALGO '" << algo.Data() << "' (use run, scan or scanorig)" << endm;
++    gMessMgr->Error() << "ConfigureFstClusterAlgo: unknown FSTCLU_ALGO '" << algo.Data() << "' (use group, scan or scanorig)" << endm;
 +    return kStErr;
 +  }
 +

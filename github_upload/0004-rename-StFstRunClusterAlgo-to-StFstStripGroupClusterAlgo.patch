@@ -1,0 +1,313 @@
+diff --git a/StRoot/StFstClusterMaker/StFstRunClusterAlgo.cxx b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.cxx
+similarity index 88%
+rename from StRoot/StFstClusterMaker/StFstRunClusterAlgo.cxx
+rename to StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.cxx
+index a3f74e79..cffbb69b 100644
+--- a/StRoot/StFstClusterMaker/StFstRunClusterAlgo.cxx
++++ b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.cxx
+@@ -1,4 +1,4 @@
+-#include "StFstClusterMaker/StFstRunClusterAlgo.h"
++#include "StFstClusterMaker/StFstStripGroupClusterAlgo.h"
+ 
+ #include "St_base/StMessMgr.h"
+ #include "StEvent/StEnumerations.h"
+@@ -14,7 +14,7 @@
+ #include <vector>
+ 
+ 
+-StFstRunClusterAlgo::StFstRunClusterAlgo() :
++StFstStripGroupClusterAlgo::StFstStripGroupClusterAlgo() :
+    mNeighborSnrCut(0.), mSeedSnrCut(0.), mTbMin(0), mTbMax(255),
+    mSplitValleyFrac(0.6), mMaxTbDiff(-1)
+ {
+@@ -25,7 +25,7 @@ StFstRunClusterAlgo::StFstRunClusterAlgo() :
+ }
+ 
+ 
+-float StFstRunClusterAlgo::peakCharge(const StFstRawHit *hit) const
++float StFstStripGroupClusterAlgo::peakCharge(const StFstRawHit *hit) const
+ {
+    int tb = hit->getMaxTimeBin();
+    if (tb < 0 || tb >= kFstNumTimeBins) tb = StFstRawHit::getDefaultTimeBin();
+@@ -33,7 +33,7 @@ float StFstRunClusterAlgo::peakCharge(const StFstRawHit *hit) const
+ }
+ 
+ 
+-bool StFstRunClusterAlgo::isSeed(const StFstRawHit *hit) const
++bool StFstStripGroupClusterAlgo::isSeed(const StFstRawHit *hit) const
+ {
+    if (hit->getSeedhitflag() != 1) return false;
+    if (mSeedSnrCut <= 0) return true;
+@@ -45,7 +45,7 @@ bool StFstRunClusterAlgo::isSeed(const StFstRawHit *hit) const
+ }
+ 
+ 
+-Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
++Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollection,
+                                         StFstRawHitCollection &rawHits,
+                                         StFstClusterCollection &clusters)
+ {
+@@ -66,14 +66,14 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+       if (!hit) continue;
+       const int s = hit->getSensor(), r = hit->getRStrip(), p = hit->getPhiStrip();
+       if (s < 0 || s >= kFstNumSensorsPerWedge || r < 0 || r >= kFstNumRStripsPerWedge || p < 0 || p >= kNPhi) {
+-         LOG_WARN << "StFstRunClusterAlgo: raw hit out of range sensor " << s << " r " << r << " phi " << p << endm;
++         LOG_WARN << "StFstStripGroupClusterAlgo: raw hit out of range sensor " << s << " r " << r << " phi " << p << endm;
+          continue;
+       }
+       const StFstRawHit *&c = cell(s, r, p);
+       if (!c || peakCharge(hit) > peakCharge(c)) c = hit;   // duplicates should not happen
+    }
+ 
+-   // strip accepted into a run: seed, or passes the optional neighbour cut
++   // strip accepted into a strip group: seed, or passes the optional neighbour cut
+    auto accept = [&](const StFstRawHit *hit) -> bool {
+       if (!hit) return false;
+       if (mNeighborSnrCut <= 0 || isSeed(hit)) return true;
+@@ -91,22 +91,22 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+       for (int r = 0; r < kFstNumRStripsPerWedge; ++r) {
+ 
+          //---------------------------------------------------------------------
+-         // Step 2: runs of contiguous accepted strips in phi
++         // Step 2: strip groups = contiguous accepted strips in phi
+          //---------------------------------------------------------------------
+          int p = 0;
+          while (p < kNPhi) {
+             if (!accept(cell(s, r, p))) { ++p; continue; }
+ 
+-            std::vector<const StFstRawHit *> run;
+-            while (p < kNPhi && accept(cell(s, r, p))) run.push_back(cell(s, r, p++));
++            std::vector<const StFstRawHit *> group;
++            while (p < kNPhi && accept(cell(s, r, p))) group.push_back(cell(s, r, p++));
+ 
+-            const int n = run.size();
++            const int n = group.size();
+             std::vector<float> q(n);
+             std::vector<bool>  seed(n);
+             bool anySeed = false;
+             for (int i = 0; i < n; ++i) {
+-               q[i] = peakCharge(run[i]);
+-               seed[i] = isSeed(run[i]);
++               q[i] = peakCharge(group[i]);
++               seed[i] = isSeed(group[i]);
+                anySeed = anySeed || seed[i];
+             }
+ 
+@@ -172,7 +172,7 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+                   if (seed[i] && (iSeed < 0 || weight(i) * q[i] > weight(iSeed) * q[iSeed])) iSeed = i;
+                if (iSeed < 0) continue;
+ 
+-               const StFstRawHit *seedHit = run[iSeed];
++               const StFstRawHit *seedHit = group[iSeed];
+                int seedTb = seedHit->getMaxTimeBin();
+                if (seedTb < 0 || seedTb >= nTimeBins) seedTb = StFstRawHit::getDefaultTimeBin();
+ 
+@@ -185,7 +185,7 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+                std::map<unsigned short, float> truthCharge;
+ 
+                for (int i = seg.first; i <= seg.last; ++i) {
+-                  const StFstRawHit *hit = run[i];
++                  const StFstRawHit *hit = group[i];
+                   if (mMaxTbDiff >= 0 && i != iSeed &&
+                       std::abs((int)hit->getMaxTimeBin() - seedTb) > mMaxTbDiff) continue;
+ 
+@@ -213,7 +213,7 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+                const int wedge = seedHit->getWedge();
+                StFstCluster *cl = new StFstCluster(wedge * 10000 + clusterLabel, seedHit->getDisk(), wedge, s,
+                                                    seedHit->getApv(), (float)r, meanPhi, sumQ, std::sqrt(sumErr2),
+-                                                   kFstRunClusterAlgo);
++                                                   kFstStripGroupClusterAlgo);
+                cl->setNRawHits(nStrips);
+                cl->setNRawHitsR(1);
+                cl->setNRawHitsPhi(nStrips);
+@@ -222,11 +222,11 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+                clusters.getClusterVec().push_back(cl);
+                ++clusterLabel;
+             }
+-         } // runs
++         } // strip groups
+       } // r strip
+    } // sensor
+ 
+    return kStOk;
+ }
+ 
+-ClassImp(StFstRunClusterAlgo)
++ClassImp(StFstStripGroupClusterAlgo)
+diff --git a/StRoot/StFstClusterMaker/StFstRunClusterAlgo.h b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.h
+similarity index 78%
+rename from StRoot/StFstClusterMaker/StFstRunClusterAlgo.h
+rename to StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.h
+index b71292c3..b7d5e7fa 100644
+--- a/StRoot/StFstClusterMaker/StFstRunClusterAlgo.h
++++ b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.h
+@@ -1,5 +1,5 @@
+-#ifndef StFstRunClusterAlgo_hh
+-#define StFstRunClusterAlgo_hh
++#ifndef StFstStripGroupClusterAlgo_hh
++#define StFstStripGroupClusterAlgo_hh
+ 
+ #include "Rtypes.h"
+ #include "StFstClusterMaker/StFstIClusterAlgo.h"
+@@ -11,14 +11,14 @@ class StFstClusterCollection;
+ 
+ 
+ /**
+- * Run-based FST clustering (replacement candidate for StFstScanRadiusClusterAlgo).
++ * Strip-group FST clustering (replacement candidate for StFstScanRadiusClusterAlgo).
+  * Called once per wedge by StFstIClusterAlgo::doClustering(StFstCollection&).
+  *
+- * 1) Group   raw hits by (sensor, r strip) inside the wedge; never merge across
++ * 1) Sort    raw hits by (sensor, r strip) inside the wedge; never merge across
+  *            r segments or across sensors.
+- * 2) Run     sort strips by phi and form runs of contiguous strips (|dphi| = 1)
++ * 2) Group   sort strips by phi and form strip groups: contiguous strips (|dphi| = 1)
+  *            that passed zero suppression (and the optional neighbour cut).
+- * 3) Seed    keep runs with >= 1 seed strip; optionally split a run at local
++ * 3) Seed    keep strip groups with >= 1 seed strip; optionally split a group at local
+  *            minima between two seed peaks (controlled by setSplitFlag(), which
+  *            StFstClusterMaker sets, default true).
+  * 4) Time    require the cluster seed's max time bin to be in [tbMin, tbMax].
+@@ -29,16 +29,16 @@ class StFstClusterCollection;
+  * All cuts default to values that reproduce "no extra cut", so the default
+  * behaviour differs from scan-radius only by steps 1, 2, 3 and 5.
+  */
+-class StFstRunClusterAlgo : public StFstIClusterAlgo
++class StFstStripGroupClusterAlgo : public StFstIClusterAlgo
+ {
+ public:
+-   StFstRunClusterAlgo();
+-   virtual ~StFstRunClusterAlgo() {}
++   StFstStripGroupClusterAlgo();
++   virtual ~StFstStripGroupClusterAlgo() {}
+ 
+    /// keep the base-class wedge loop visible (otherwise hidden by the override)
+    using StFstIClusterAlgo::doClustering;
+ 
+-   /// A strip joins a run only if charge/chargeErr (at its own max time bin)
++   /// A strip joins a strip group only if charge/chargeErr (at its own max time bin)
+    /// >= snr. Seed strips always pass. Default 0 = keep every ZS strip.
+    void setNeighborSnrCut(float snr)            { mNeighborSnrCut = snr; }
+    /// Extra seed requirement on top of the raw-hit seed flag: charge/chargeErr
+@@ -53,7 +53,7 @@ public:
+    /// this are dropped from the cluster. Default -1 = off.
+    void setMaxTimeBinDiff(int d)                { mMaxTbDiff = d; }
+ 
+-   enum {kFstRunClusterAlgo = 3};
++   enum {kFstStripGroupClusterAlgo = 3};
+ 
+ protected:
+    virtual Int_t doClustering(const StFstCollection &fstCollection,
+@@ -70,7 +70,7 @@ private:
+    float mSplitValleyFrac;
+    int   mMaxTbDiff;
+ 
+-   ClassDef(StFstRunClusterAlgo, 0)
++   ClassDef(StFstStripGroupClusterAlgo, 0)
+ };
+ 
+ #endif
+diff --git a/StRoot/StFstClusterMaker/macros/runFstCompare.sh b/StRoot/StFstClusterMaker/macros/runFstCompare.sh
+index f83375a6..d2e894a5 100755
+--- a/StRoot/StFstClusterMaker/macros/runFstCompare.sh
++++ b/StRoot/StFstClusterMaker/macros/runFstCompare.sh
+@@ -4,12 +4,12 @@
+ # each other). Uses the FSTCLU_ALGO hook in StRoot/macros/bfc.C.
+ #
+ # Usage, from the top of a star-sw checkout built with cons (after starver/setup):
+-#   StRoot/StFstClusterMaker/macros/runFstCompare.sh /path/to/st_fwd_xxx.daq 100 ["<chain>"] ["default scanorig scan run"]
++#   StRoot/StFstClusterMaker/macros/runFstCompare.sh /path/to/st_fwd_xxx.daq 100 ["<chain>"] ["default scanorig scan group"]
+ #
+ #   default  : chain default, FSTCLU_ALGO unset
+ #   scanorig : StFstScanRadiusClusterAlgo, original behaviour (merge across r)
+ #   scan     : StFstScanRadiusClusterAlgo, no merge across r
+-#   run      : StFstRunClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
++#   group    : StFstStripGroupClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
+ #
+ # Each run directory gets links to the checkout's StRoot and .$STAR_HOST_SYS, so the
+ # locally built libraries and macros (STAR's relative library/macro paths) are used.
+@@ -20,7 +20,7 @@ TOP=$(pwd)
+ DAQ=$(readlink -f "$1")
+ NEV=${2:-100}
+ CHAIN=${3:-"B2022a,BAna,ppOpt,trgd,ZDCvtx,fcs,fst,ftt,fstMuRawHit,-ITTF,-TpcIT,-iTpcIT,-tpx,-tpcx,-TpcHitMover,BEmcChkStat,-EventQA,-picoWrite"}
+-ALGOS=${4:-"default scanorig scan run"}
++ALGOS=${4:-"default scanorig scan group"}
+ 
+ [ -d "$TOP/StRoot" ] || { echo "run this from the top of your star-sw checkout"; exit 1; }
+ [ -f "$DAQ" ]        || { echo "no such file: $1"; exit 1; }
+diff --git a/StRoot/StFstClusterMaker/macros/runFstRunCluster.C b/StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C
+similarity index 73%
+rename from StRoot/StFstClusterMaker/macros/runFstRunCluster.C
+rename to StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C
+index ad29a589..3d007fb4 100644
+--- a/StRoot/StFstClusterMaker/macros/runFstRunCluster.C
++++ b/StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C
+@@ -2,21 +2,21 @@
+ // before Init(). No change to bfc.C or to the default chain is needed.
+ //
+ // Usage (from a star-sw checkout where StFstClusterMaker has been built with cons):
+-//   root4star -b -q 'StRoot/StFstClusterMaker/macros/runFstRunCluster.C(100, "st_fwd_xxx.daq", "<your usual FST chain options>", 1)'
++//   root4star -b -q 'StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C(100, "st_fwd_xxx.daq", "<your usual FST chain options>", 1)'
+ //
+ //   algo = 0 : chain default (StFstClusterMaker creates StFstScanRadiusClusterAlgo)
+-//   algo = 1 : StFstRunClusterAlgo (cuts from the arguments below)
++//   algo = 1 : StFstStripGroupClusterAlgo (cuts from the arguments below)
+ //   algo = 2 : StFstScanRadiusClusterAlgo, setMergeAcrossR(true)  (original behaviour)
+ //   algo = 3 : StFstScanRadiusClusterAlgo, setMergeAcrossR(false) (no merging across r)
+ //
+ // Run each choice on the same input in its own directory (output names follow the
+ // input), or use macros/runFstCompare.sh with the FSTCLU_ALGO hook in bfc.C.
+-// In StFstHitCollection the clustering type is 2 (scan-radius) or 3 (run-based).
++// In StFstHitCollection the clustering type is 2 (scan-radius) or 3 (strip-group).
+ 
+ class StBFChain;
+ class StMaker;
+ 
+-void runFstRunCluster(int         nEvents     = 100,
++void runFstStripGroupCluster(int         nEvents     = 100,
+                       const char *inFile      = "input.daq",
+                       const char *chainOpts   = "",      // your usual FST/forward chain string
+                       int         algo        = 1,
+@@ -33,35 +33,35 @@ void runFstRunCluster(int         nEvents     = 100,
+    StBFChain *ch = (StBFChain *) gROOT->ProcessLine("chain;");
+ 
+    StMaker *clu = ch->GetMaker("fst_cluster");
+-   if (!clu) { cout << "runFstRunCluster: no fst_cluster maker in this chain" << endl; return; }
++   if (!clu) { cout << "runFstStripGroupCluster: no fst_cluster maker in this chain" << endl; return; }
+ 
+    gROOT->ProcessLine(Form("((StFstClusterMaker*)%p)->setClusterSplitFlag(%d);", (void *) clu, split ? 1 : 0));
+ 
+    if (algo == 1) {
+       gROOT->ProcessLine(Form(
+-         "{ StFstRunClusterAlgo *a = new StFstRunClusterAlgo();"
++         "{ StFstStripGroupClusterAlgo *a = new StFstStripGroupClusterAlgo();"
+          "  a->setNeighborSnrCut(%f); a->setSeedSnrCut(%f);"
+          "  a->setTimeWindow(%d, %d); a->setSplitValleyFraction(%f); a->setMaxTimeBinDiff(%d);"
+          "  ((StFstClusterMaker*)%p)->setClusterAlgo(a); }",
+          neighborSnr, seedSnr, tbMin, tbMax, valleyFrac, maxTbDiff, (void *) clu));
+-      cout << "runFstRunCluster: using StFstRunClusterAlgo" << endl;
++      cout << "runFstStripGroupCluster: using StFstStripGroupClusterAlgo" << endl;
+    }
+    else if (algo == 2 || algo == 3) {
+       gROOT->ProcessLine(Form(
+          "{ StFstScanRadiusClusterAlgo *a = new StFstScanRadiusClusterAlgo(); a->setMergeAcrossR(%d);"
+          "  ((StFstClusterMaker*)%p)->setClusterAlgo(a); }",
+          algo == 2 ? 1 : 0, (void *) clu));
+-      cout << "runFstRunCluster: using StFstScanRadiusClusterAlgo, merge across r = " << (algo == 2) << endl;
++      cout << "runFstStripGroupCluster: using StFstScanRadiusClusterAlgo, merge across r = " << (algo == 2) << endl;
+    }
+    else if (algo == 0) {
+-      cout << "runFstRunCluster: using the chain default (StFstScanRadiusClusterAlgo)" << endl;
++      cout << "runFstStripGroupCluster: using the chain default (StFstScanRadiusClusterAlgo)" << endl;
+    }
+    else {
+-      cout << "runFstRunCluster: unknown algo " << algo << " (use 0-3)" << endl;
++      cout << "runFstStripGroupCluster: unknown algo " << algo << " (use 0-3)" << endl;
+       return;
+    }
+ 
+-   if (ch->Init() >= kStEOF) { cout << "runFstRunCluster: Init failed" << endl; return; }
++   if (ch->Init() >= kStEOF) { cout << "runFstStripGroupCluster: Init failed" << endl; return; }
+    ch->EventLoop(1, nEvents);
+    ch->Finish();
+ }

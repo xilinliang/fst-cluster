@@ -1,14 +1,14 @@
 FST cluster QA: compare the FstHits of two MuDsts made from the same DAQ input with two
-cluster algorithms (e.g. original scan-radius vs StFstRunClusterAlgo). Two equivalent versions:
+cluster algorithms (e.g. original scan-radius vs StFstStripGroupClusterAlgo). Two equivalent versions:
 
   fstQA.C   ROOT macro, no STAR libraries needed (plain root or root4star, ROOT5/ROOT6)
   fstQA.py  Python (uproot), no ROOT needed
 
 Usage (csh, e.g. on the outputs of runFstCompare.sh):
-  root4star -b -q 'fstQA.C+("fstclu_scanorig/*.MuDst.root", "fstclu_run/*.MuDst.root", "scan-radius", "run-based", "fstQA")'
+  root4star -b -q 'fstQA.C+("fstclu_scanorig/*.MuDst.root", "fstclu_group/*.MuDst.root", "scan-radius", "strip-group", "fstQA")'
      ROOT5 / root4star: the "+" is required (ACLiC compiles it; run without "+" it only prints a reminder).
      ROOT6: with or without "+".
-  python3 fstQA.py "fstclu_scanorig/*.MuDst.root" "fstclu_run/*.MuDst.root" --labels scan-radius run-based --out fstQA
+  python3 fstQA.py "fstclu_scanorig/*.MuDst.root" "fstclu_group/*.MuDst.root" --labels scan-radius strip-group --out fstQA
      first time: pip3 install --user uproot awkward matplotlib
 
 Output: fstQA.pdf (6 pages), fstQA_summary.txt, and for the macro fstQA.root (all histograms)

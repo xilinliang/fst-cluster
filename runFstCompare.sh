@@ -3,12 +3,12 @@
 # own folder (bfc names the output after the input, so runs would overwrite each other).
 #
 # Usage (in a star-sw environment, from the folder that holds bfc.C):
-#   ./runFstCompare.sh /path/to/st_fwd_23072034_raw_5500027.daq 100 ["<chain options>"] ["default scanorig scan run"]
+#   ./runFstCompare.sh /path/to/st_fwd_23072034_raw_5500027.daq 100 ["<chain options>"] ["default scanorig scan group"]
 #
 #   default  : chain default, FSTCLU_ALGO unset
 #   scanorig : StFstScanRadiusClusterAlgo, original behaviour (merge across r)
 #   scan     : StFstScanRadiusClusterAlgo, no merge across r
-#   run      : StFstRunClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
+#   group    : StFstStripGroupClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
 # "scanorig"/"scan" need the modified StFstScanRadiusClusterAlgo built in star-sw.
 #
 # The default chain is defChain from bfc.C without ",Display" (assumption: replace it
@@ -17,7 +17,7 @@ set -u
 DAQ=$(readlink -f "$1")
 NEV=${2:-100}
 CHAIN=${3:-"B2022a,BAna,ppOpt,trgd,ZDCvtx,fcs,fst,ftt,fstMuRawHit,-ITTF,-TpcIT,-iTpcIT,-tpx,-tpcx,-TpcHitMover,BEmcChkStat,-EventQA,-picoWrite"}
-ALGOS=${4:-"default scanorig scan run"}
+ALGOS=${4:-"default scanorig scan group"}
 BFC=$(readlink -f bfc.C)
 
 for a in $ALGOS; do

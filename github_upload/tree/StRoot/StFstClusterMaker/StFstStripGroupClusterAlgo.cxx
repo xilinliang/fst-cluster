@@ -1,4 +1,4 @@
-#include "StFstClusterMaker/StFstRunClusterAlgo.h"
+#include "StFstClusterMaker/StFstStripGroupClusterAlgo.h"
 
 #include "St_base/StMessMgr.h"
 #include "StEvent/StEnumerations.h"
@@ -14,7 +14,7 @@
 #include <vector>
 
 
-StFstRunClusterAlgo::StFstRunClusterAlgo() :
+StFstStripGroupClusterAlgo::StFstStripGroupClusterAlgo() :
    mNeighborSnrCut(0.), mSeedSnrCut(0.), mTbMin(0), mTbMax(255),
    mSplitValleyFrac(0.6), mMaxTbDiff(-1)
 {
@@ -25,7 +25,7 @@ StFstRunClusterAlgo::StFstRunClusterAlgo() :
 }
 
 
-float StFstRunClusterAlgo::peakCharge(const StFstRawHit *hit) const
+float StFstStripGroupClusterAlgo::peakCharge(const StFstRawHit *hit) const
 {
    int tb = hit->getMaxTimeBin();
    if (tb < 0 || tb >= kFstNumTimeBins) tb = StFstRawHit::getDefaultTimeBin();
@@ -33,7 +33,7 @@ float StFstRunClusterAlgo::peakCharge(const StFstRawHit *hit) const
 }
 
 
-bool StFstRunClusterAlgo::isSeed(const StFstRawHit *hit) const
+bool StFstStripGroupClusterAlgo::isSeed(const StFstRawHit *hit) const
 {
    if (hit->getSeedhitflag() != 1) return false;
    if (mSeedSnrCut <= 0) return true;
@@ -45,7 +45,7 @@ bool StFstRunClusterAlgo::isSeed(const StFstRawHit *hit) const
 }
 
 
-Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
+Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollection,
                                         StFstRawHitCollection &rawHits,
                                         StFstClusterCollection &clusters)
 {
@@ -66,14 +66,14 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
       if (!hit) continue;
       const int s = hit->getSensor(), r = hit->getRStrip(), p = hit->getPhiStrip();
       if (s < 0 || s >= kFstNumSensorsPerWedge || r < 0 || r >= kFstNumRStripsPerWedge || p < 0 || p >= kNPhi) {
-         LOG_WARN << "StFstRunClusterAlgo: raw hit out of range sensor " << s << " r " << r << " phi " << p << endm;
+         LOG_WARN << "StFstStripGroupClusterAlgo: raw hit out of range sensor " << s << " r " << r << " phi " << p << endm;
          continue;
       }
       const StFstRawHit *&c = cell(s, r, p);
       if (!c || peakCharge(hit) > peakCharge(c)) c = hit;   // duplicates should not happen
    }
 
-   // strip accepted into a run: seed, or passes the optional neighbour cut
+   // strip accepted into a strip group: seed, or passes the optional neighbour cut
    auto accept = [&](const StFstRawHit *hit) -> bool {
       if (!hit) return false;
       if (mNeighborSnrCut <= 0 || isSeed(hit)) return true;
@@ -91,22 +91,22 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
       for (int r = 0; r < kFstNumRStripsPerWedge; ++r) {
 
          //---------------------------------------------------------------------
-         // Step 2: runs of contiguous accepted strips in phi
+         // Step 2: strip groups = contiguous accepted strips in phi
          //---------------------------------------------------------------------
          int p = 0;
          while (p < kNPhi) {
             if (!accept(cell(s, r, p))) { ++p; continue; }
 
-            std::vector<const StFstRawHit *> run;
-            while (p < kNPhi && accept(cell(s, r, p))) run.push_back(cell(s, r, p++));
+            std::vector<const StFstRawHit *> group;
+            while (p < kNPhi && accept(cell(s, r, p))) group.push_back(cell(s, r, p++));
 
-            const int n = run.size();
+            const int n = group.size();
             std::vector<float> q(n);
             std::vector<bool>  seed(n);
             bool anySeed = false;
             for (int i = 0; i < n; ++i) {
-               q[i] = peakCharge(run[i]);
-               seed[i] = isSeed(run[i]);
+               q[i] = peakCharge(group[i]);
+               seed[i] = isSeed(group[i]);
                anySeed = anySeed || seed[i];
             }
 
@@ -172,7 +172,7 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
                   if (seed[i] && (iSeed < 0 || weight(i) * q[i] > weight(iSeed) * q[iSeed])) iSeed = i;
                if (iSeed < 0) continue;
 
-               const StFstRawHit *seedHit = run[iSeed];
+               const StFstRawHit *seedHit = group[iSeed];
                int seedTb = seedHit->getMaxTimeBin();
                if (seedTb < 0 || seedTb >= nTimeBins) seedTb = StFstRawHit::getDefaultTimeBin();
 
@@ -185,7 +185,7 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
                std::map<unsigned short, float> truthCharge;
 
                for (int i = seg.first; i <= seg.last; ++i) {
-                  const StFstRawHit *hit = run[i];
+                  const StFstRawHit *hit = group[i];
                   if (mMaxTbDiff >= 0 && i != iSeed &&
                       std::abs((int)hit->getMaxTimeBin() - seedTb) > mMaxTbDiff) continue;
 
@@ -213,7 +213,7 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
                const int wedge = seedHit->getWedge();
                StFstCluster *cl = new StFstCluster(wedge * 10000 + clusterLabel, seedHit->getDisk(), wedge, s,
                                                    seedHit->getApv(), (float)r, meanPhi, sumQ, std::sqrt(sumErr2),
-                                                   kFstRunClusterAlgo);
+                                                   kFstStripGroupClusterAlgo);
                cl->setNRawHits(nStrips);
                cl->setNRawHitsR(1);
                cl->setNRawHitsPhi(nStrips);
@@ -222,11 +222,11 @@ Int_t StFstRunClusterAlgo::doClustering(const StFstCollection &fstCollection,
                clusters.getClusterVec().push_back(cl);
                ++clusterLabel;
             }
-         } // runs
+         } // strip groups
       } // r strip
    } // sensor
 
    return kStOk;
 }
 
-ClassImp(StFstRunClusterAlgo)
+ClassImp(StFstStripGroupClusterAlgo)

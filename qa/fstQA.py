@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
 FST cluster QA: compare the FstHits in two MuDsts made from the same DAQ input with
-two cluster algorithms (e.g. the original StFstScanRadiusClusterAlgo and StFstRunClusterAlgo).
+two cluster algorithms (e.g. the original StFstScanRadiusClusterAlgo and StFstStripGroupClusterAlgo).
 
 Needs: python3 with uproot, awkward, numpy, matplotlib   (pip install --user uproot awkward matplotlib)
 No STAR libraries needed.
 
 Usage:
-  python3 fstQA.py OLD.MuDst.root NEW.MuDst.root [--labels "scan-radius" "run-based"] [--out fstQA]
+  python3 fstQA.py OLD.MuDst.root NEW.MuDst.root [--labels "scan-radius" "strip-group"] [--out fstQA]
   (several files per side: quote a glob, e.g. "old/*.MuDst.root")
 
 Output: <out>.pdf (overlays, normalised per event) and <out>_summary.txt

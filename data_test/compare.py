@@ -14,7 +14,7 @@ A = C["A"]; ka = key(A[:, 0], A[:, 1], A[:, 2], A[:, 3], A[:, 4], A[:, 5], A[:, 
 print("A vs MuDst FstHit: %d FstHits, %d A clusters, %d identical" % (sum(kh.values()), sum(ka.values()), sum((kh & ka).values())))
 
 # 2) summary per algorithm
-names = {"A": "original scan-radius", "B": "scan-radius, no r merge", "C": "StFstRunClusterAlgo"}
+names = {"A": "original scan-radius", "B": "scan-radius, no r merge", "C": "StFstStripGroupClusterAlgo"}
 g = R[:, 2].astype(int); ch = R[:, 1].astype(int); rr = (g % 1024) // 128; pp = (g % 1024) % 128; ww = 1 + g // 1024
 strip = ch % 1024; ss = np.where(strip < 512, 0, strip // 256 - 1)
 occ = Counter(zip(R[:, 0].astype(int), ww, ss, pp // 16))

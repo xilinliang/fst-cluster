@@ -1,0 +1,8 @@
+FST: rename StFstRunClusterAlgo to StFstStripGroupClusterAlgo
+
+"Run" was confusing; the algorithm forms strip groups (contiguous hit phi
+strips at one r strip). Names only, no change in behaviour:
+- StFstRunClusterAlgo.h/.cxx -> StFstStripGroupClusterAlgo.h/.cxx,
+  kFstRunClusterAlgo -> kFstStripGroupClusterAlgo (still clustering type 3)
+- macros/runFstRunCluster.C -> macros/runFstStripGroupCluster.C
+- macros/runFstCompare.sh: algorithm "group" (folder fstclu_group)

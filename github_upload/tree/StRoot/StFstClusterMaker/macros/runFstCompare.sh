@@ -4,12 +4,12 @@
 # each other). Uses the FSTCLU_ALGO hook in StRoot/macros/bfc.C.
 #
 # Usage, from the top of a star-sw checkout built with cons (after starver/setup):
-#   StRoot/StFstClusterMaker/macros/runFstCompare.sh /path/to/st_fwd_xxx.daq 100 ["<chain>"] ["default scanorig scan run"]
+#   StRoot/StFstClusterMaker/macros/runFstCompare.sh /path/to/st_fwd_xxx.daq 100 ["<chain>"] ["default scanorig scan group"]
 #
 #   default  : chain default, FSTCLU_ALGO unset
 #   scanorig : StFstScanRadiusClusterAlgo, original behaviour (merge across r)
 #   scan     : StFstScanRadiusClusterAlgo, no merge across r
-#   run      : StFstRunClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
+#   group    : StFstStripGroupClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
 #
 # Each run directory gets links to the checkout's StRoot and .$STAR_HOST_SYS, so the
 # locally built libraries and macros (STAR's relative library/macro paths) are used.
@@ -20,7 +20,7 @@ TOP=$(pwd)
 DAQ=$(readlink -f "$1")
 NEV=${2:-100}
 CHAIN=${3:-"B2022a,BAna,ppOpt,trgd,ZDCvtx,fcs,fst,ftt,fstMuRawHit,-ITTF,-TpcIT,-iTpcIT,-tpx,-tpcx,-TpcHitMover,BEmcChkStat,-EventQA,-picoWrite"}
-ALGOS=${4:-"default scanorig scan run"}
+ALGOS=${4:-"default scanorig scan group"}
 
 [ -d "$TOP/StRoot" ] || { echo "run this from the top of your star-sw checkout"; exit 1; }
 [ -f "$DAQ" ]        || { echo "no such file: $1"; exit 1; }

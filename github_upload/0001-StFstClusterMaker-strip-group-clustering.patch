@@ -1,0 +1,827 @@
+diff --git a/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.cxx b/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.cxx
+index c47344cc..1af969aa 100644
+--- a/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.cxx
++++ b/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.cxx
+@@ -19,7 +19,6 @@
+ Int_t StFstScanRadiusClusterAlgo::doClustering(const StFstCollection &fstCollection, StFstRawHitCollection &rawHitsOriginal, StFstClusterCollection &clusters )
+ {
+   StFstCluster *newCluster = 0;
+-  StFstRawHit *rawHitTemp = 0;
+   StFstRawHit *rawHitMaxAdcTemp = 0;
+   Int_t clusterType = kFstScanRadiusClusterAlgo;
+   Int_t maxTb = -1, usedTb = -1;
+@@ -35,7 +34,8 @@ Int_t StFstScanRadiusClusterAlgo::doClustering(const StFstCollection &fstCollect
+   //sort raw hits in increasing order by geometry ID
+   rawHitsOriginal.sortByGeoId();
+ 
+-  //copy raw hit collection to temporary vectors
++  //group raw hit pointers by (sensor, phistrip). The raw hits are only read,
++  //never copied or deleted here (the collection owns them).
+   std::vector<StFstRawHit *>  rawHitsVec[kFstNumSensorsPerWedge][kFstNumPhiSegPerSensor];
+   std::vector<StFstCluster *> clustersVec[kFstNumSensorsPerWedge][kFstNumPhiSegPerSensor];
+   std::vector<StFstRawHit *>  rawHitsToMerge;
+@@ -52,7 +52,11 @@ Int_t StFstScanRadiusClusterAlgo::doClustering(const StFstCollection &fstCollect
+   for (std::vector< StFstRawHit * >::iterator rawHitPtr = rawHitsOriginal.getRawHitVec().begin(); rawHitPtr != rawHitsOriginal.getRawHitVec().end(); ++rawHitPtr) {
+     int sensorIndex = (int)(*rawHitPtr)->getSensor();
+     int phiIndex = (int)(*rawHitPtr)->getPhiStrip();
+-    rawHitsVec[sensorIndex][phiIndex].push_back( new StFstRawHit( *(*rawHitPtr)) );
++    if (sensorIndex < 0 || sensorIndex >= kFstNumSensorsPerWedge || phiIndex < 0 || phiIndex >= kFstNumPhiSegPerSensor) {
++      LOG_WARN << "StFstScanRadiusClusterAlgo: raw hit out of range, sensor " << sensorIndex << " phistrip " << phiIndex << endm;
++      continue;
++    }
++    rawHitsVec[sensorIndex][phiIndex].push_back( *rawHitPtr );
+   }
+ 
+   //do clustering
+@@ -61,158 +65,147 @@ Int_t StFstScanRadiusClusterAlgo::doClustering(const StFstCollection &fstCollect
+   for (int sensorIdx = 0; sensorIdx < kFstNumSensorsPerWedge; sensorIdx++)
+   {
+     //step 1: do clustering for each phi
++    //  mMergeAcrossR = true : all raw hits of this phistrip form one proto-cluster (original)
++    //  mMergeAcrossR = false: each raw hit (one r strip) is its own proto-cluster
+     for (int phiIdx = 0; phiIdx < kFstNumPhiSegPerSensor; phiIdx++)
+     {
+-      while ( !rawHitsVec[sensorIdx][phiIdx].empty() )
++      std::vector<StFstRawHit *> &hitsInPhi = rawHitsVec[sensorIdx][phiIdx];
++      size_t nextHit = 0;
++
++      while ( nextHit < hitsInPhi.size() )
+       {
+-	rawHitTemp = rawHitsVec[sensorIdx][phiIdx].back();
+-	delete rawHitsVec[sensorIdx][phiIdx].back();
+-	rawHitsVec[sensorIdx][phiIdx].pop_back();
+-	rawHitsToMerge.push_back(rawHitTemp);
+-	//count number to merge
+-	int nToMerge = 1;
+-	//find all raw hits that are neighboring
+-	std::vector<StFstRawHit *>::iterator rawHitsToMergePtr = rawHitsToMerge.begin();
+-	rawHitMaxAdcTemp = *rawHitsToMergePtr;
+-
+-	// put all raw hits in one phi strip to rawHitsToMerge
+-	while (rawHitsToMergePtr != rawHitsToMerge.end() && !rawHitsVec[sensorIdx][phiIdx].empty()) {
+-	  rawHitTemp = rawHitsVec[sensorIdx][phiIdx].back();
+-	  delete rawHitsVec[sensorIdx][phiIdx].back();
+-	  rawHitsVec[sensorIdx][phiIdx].pop_back();
+-
+-	  ++nToMerge;
+-	  rawHitsToMerge.push_back(rawHitTemp);
+-
+-	  if ( rawHitTemp->getCharge(rawHitTemp->getMaxTimeBin()) > (*rawHitsToMergePtr)->getCharge((*rawHitsToMergePtr)->getMaxTimeBin()) )
+-	    rawHitMaxAdcTemp = rawHitTemp;
+-
+-	  ++rawHitsToMergePtr;
+-	}
+-
+-	//used time bin index (raw hits with maximum ADC holds the time-bin priority)
+-	maxTb   = rawHitMaxAdcTemp->getMaxTimeBin();
+-	idTruth = rawHitMaxAdcTemp->getIdTruth();
+-
+-	if (maxTb < 0 || maxTb >= nTimeBins)         maxTb  = rawHitMaxAdcTemp->getDefaultTimeBin();
+-
+-	if (mTimeBin < nTimeBins)                    usedTb = mTimeBin;
+-	else                                         usedTb = maxTb;
+-
+-	disk            = rawHitMaxAdcTemp->getDisk();
+-	wedge      	= rawHitMaxAdcTemp->getWedge();
+-	sensor      	= rawHitMaxAdcTemp->getSensor(); // = sensorIdx
+-	apv      	= rawHitMaxAdcTemp->getApv();
+-	meanPhiStrip    = (float)rawHitMaxAdcTemp->getPhiStrip(); // = phiIdx
+-	clusterSize 	= nToMerge;
+-	clusterSizeR 	= nToMerge;
+-	clusterSizePhi 	= 1;
+-
+-	float tempChargeErr[nToMerge], tempRStrip[nToMerge];
+-
+-	for (int i = 0; i < nToMerge; i++) {
+-	  tempChargeErr[i] = 0.; tempRStrip[i] = 0.;
+-	}
+-
+-	float tempSumCharge = 0, tempSumChargeErrSquare = 0.;
+-	int mergeIdx = 0;
+-	//count number to seed hit
+-	int nToSeedhit = 0;
+-
+-	for (rawHitsToMergePtr = rawHitsToMerge.begin(); rawHitsToMergePtr != rawHitsToMerge.end() && mergeIdx < nToMerge; ++rawHitsToMergePtr, ++mergeIdx) {
+-	  tempChargeErr[mergeIdx] = (*rawHitsToMergePtr)->getChargeErr(usedTb);
+-	  tempRStrip[mergeIdx]    = (float)(*rawHitsToMergePtr)->getRStrip();
+-	  tempSumCharge += (*rawHitsToMergePtr)->getCharge(usedTb);
+-	  if ( (*rawHitsToMergePtr)->getSeedhitflag() == 1 ) ++nToSeedhit;
+-	}
+-
+-	meanRStrip = 0;
+-	maxRStrip = 0;
+-
+-	for (int iRawHit = 0; iRawHit < nToMerge; iRawHit++)  {
+-	  if(tempRStrip[iRawHit]>maxRStrip)
+-	    maxRStrip = tempRStrip[iRawHit];
+-	  meanRStrip = maxRStrip;
+-	  tempSumChargeErrSquare += tempChargeErr[iRawHit] * tempChargeErr[iRawHit];
+-	}
+-
+-	totCharge    = tempSumCharge;
+-	totChargeErr = sqrt(tempSumChargeErrSquare / nToMerge);
+-
+-	if(nToSeedhit>0) {
+-	  newCluster = new StFstCluster((int)wedge * 10000 + clusterLabel, disk, wedge, sensor, apv, meanRStrip, meanPhiStrip, totCharge, totChargeErr, clusterType);
+-	  newCluster->setNRawHits(clusterSize);
+-	  newCluster->setNRawHitsR(clusterSizeR);
+-	  newCluster->setNRawHitsPhi(clusterSizePhi);
+-	  newCluster->setMaxTimeBin(maxTb);
+-	  newCluster->setIdTruth(idTruth);
+-
+-	  clustersVec[sensorIdx][phiIdx].push_back(newCluster);
+-	  clusterLabel++;
+-	}
+-
+-	rawHitsToMerge.clear();
++        rawHitsToMerge.clear();
++        if (mMergeAcrossR) {
++          rawHitsToMerge.assign(hitsInPhi.begin() + nextHit, hitsInPhi.end());
++          nextHit = hitsInPhi.size();
++        }
++        else {
++          rawHitsToMerge.push_back(hitsInPhi[nextHit]);
++          ++nextHit;
++        }
++
++        int nToMerge = rawHitsToMerge.size();
++
++        //raw hit with the largest charge at its own max time bin
++        rawHitMaxAdcTemp = rawHitsToMerge[0];
++        for (int i = 1; i < nToMerge; i++) {
++          StFstRawHit *h = rawHitsToMerge[i];
++          if ( h->getCharge(h->getMaxTimeBin()) > rawHitMaxAdcTemp->getCharge(rawHitMaxAdcTemp->getMaxTimeBin()) )
++            rawHitMaxAdcTemp = h;
++        }
++
++        //used time bin index (raw hits with maximum ADC holds the time-bin priority)
++        maxTb   = rawHitMaxAdcTemp->getMaxTimeBin();
++        idTruth = rawHitMaxAdcTemp->getIdTruth();
++
++        if (maxTb < 0 || maxTb >= nTimeBins)         maxTb  = rawHitMaxAdcTemp->getDefaultTimeBin();
++
++        if (mTimeBin < nTimeBins)                    usedTb = mTimeBin;
++        else                                         usedTb = maxTb;
++
++        disk            = rawHitMaxAdcTemp->getDisk();
++        wedge           = rawHitMaxAdcTemp->getWedge();
++        sensor          = rawHitMaxAdcTemp->getSensor(); // = sensorIdx
++        apv             = rawHitMaxAdcTemp->getApv();
++        meanPhiStrip    = (float)rawHitMaxAdcTemp->getPhiStrip(); // = phiIdx
++        clusterSize     = nToMerge;
++        clusterSizeR    = nToMerge;
++        clusterSizePhi  = 1;
++
++        float tempSumCharge = 0, tempSumChargeErrSquare = 0.;
++        //count number to seed hit
++        int nToSeedhit = 0;
++        maxRStrip = 0;
++
++        for (int i = 0; i < nToMerge; i++) {
++          StFstRawHit *h = rawHitsToMerge[i];
++          float err = h->getChargeErr(usedTb);
++          tempSumCharge          += h->getCharge(usedTb);
++          tempSumChargeErrSquare += err * err;
++          if ( (float)h->getRStrip() > maxRStrip ) maxRStrip = (float)h->getRStrip();
++          if ( h->getSeedhitflag() == 1 ) ++nToSeedhit;
++        }
++
++        meanRStrip   = maxRStrip;   // single hit: its own r strip
++        totCharge    = tempSumCharge;
++        totChargeErr = sqrt(tempSumChargeErrSquare / nToMerge);   // unchanged (RMS); = err for one hit
++
++        if(nToSeedhit>0) {
++          newCluster = new StFstCluster((int)wedge * 10000 + clusterLabel, disk, wedge, sensor, apv, meanRStrip, meanPhiStrip, totCharge, totChargeErr, clusterType);
++          newCluster->setNRawHits(clusterSize);
++          newCluster->setNRawHitsR(clusterSizeR);
++          newCluster->setNRawHitsPhi(clusterSizePhi);
++          newCluster->setMaxTimeBin(maxTb);
++          newCluster->setIdTruth(idTruth);
++
++          clustersVec[sensorIdx][phiIdx].push_back(newCluster);
++          clusterLabel++;
++        }
+       }//end current phi raw hits loop
++      rawHitsToMerge.clear();
+     }//end current sensor raw hits loop
+ 
+     //step 2: do clustering for neighboring phistrips
+-    std::vector<StFstCluster *>::iterator clusterIt1, clusterIt2;
++    //  mMergeAcrossR = true : merge if |dr| < 3.5 r strips (original)
++    //  mMergeAcrossR = false: merge only clusters in the same r strip
++    const float maxRStripDistance = mMergeAcrossR ? 3.5 : 0.5;
++
+     for (int phiIdx1 = 0; phiIdx1 < kFstNumPhiSegPerSensor - 1; phiIdx1++) {
+       int phiIdx2 = phiIdx1 + 1;
+-
+-      if (clustersVec[sensorIdx][phiIdx1].size() > 0 && clustersVec[sensorIdx][phiIdx2].size() > 0) {
+-	for (clusterIt1 = clustersVec[sensorIdx][phiIdx1].begin(); clusterIt1 != clustersVec[sensorIdx][phiIdx1].end() && !clustersVec[sensorIdx][phiIdx1].empty(); clusterIt1++) {
+-	  for (clusterIt2 = clustersVec[sensorIdx][phiIdx2].begin(); clusterIt2 != clustersVec[sensorIdx][phiIdx2].end() && !clustersVec[sensorIdx][phiIdx1].empty(); clusterIt2++) {
+-	    float rstripDfstance = (*clusterIt1)->getMeanRStrip() - (*clusterIt2)->getMeanRStrip();
+-
+-	    if (TMath::Abs(rstripDfstance) < 3.5) { //here 3.5 means the dfstance between two clusters' weighted centers in r direction smaller than 3.5 rStrip
+-	      maxTb   = (*clusterIt1)->getMaxTimeBin();
+-	      idTruth = (*clusterIt1)->getIdTruth();
+-	      apv     = (*clusterIt1)->getApv();
+-	      if((*clusterIt1)->getTotCharge() < (*clusterIt2)->getTotCharge()) {
+-		maxTb   = (*clusterIt2)->getMaxTimeBin();
+-		idTruth = (*clusterIt2)->getIdTruth();
+-		apv     = (*clusterIt2)->getApv();
+-	      }
+-
+-	      totCharge      = (*clusterIt1)->getTotCharge() + (*clusterIt2)->getTotCharge();
+-	      totChargeErr   = sqrt(((*clusterIt1)->getTotChargeErr() * (*clusterIt1)->getTotChargeErr() * (*clusterIt1)->getNRawHits() + (*clusterIt2)->getTotChargeErr() * (*clusterIt2)->getTotChargeErr() * (*clusterIt2)->getNRawHits()) / ((*clusterIt1)->getNRawHits() + (*clusterIt2)->getNRawHits()));
+-	      clusterSize    = (*clusterIt1)->getNRawHits() + (*clusterIt2)->getNRawHits();
+-	      int maxClusterR1 = (*clusterIt1)->getMeanRStrip(); 
+-	      int minClusterR1 = (*clusterIt1)->getMeanRStrip() - (*clusterIt1)->getNRawHitsR() + 1; 
+-	      int maxClusterR2 = (*clusterIt2)->getMeanRStrip(); 
+-	      int minClusterR2 = (*clusterIt2)->getMeanRStrip() - (*clusterIt2)->getNRawHitsR() + 1; 
+-	      int maxClusterR = maxClusterR1 > maxClusterR2 ? maxClusterR1 : maxClusterR2;
+-	      int minClusterR = minClusterR1 < minClusterR2 ? minClusterR1 : minClusterR2;
+-	      clusterSizeR   = maxClusterR - minClusterR + 1; // max at 4
+-	      clusterSizePhi = (*clusterIt1)->getNRawHitsPhi() + (*clusterIt2)->getNRawHitsPhi();
+-	      meanRStrip     = (*clusterIt1)->getMeanRStrip();
+-	      if ((*clusterIt2)->getMeanRStrip() > (*clusterIt1)->getMeanRStrip()) 
+-		meanRStrip  = (*clusterIt2)->getMeanRStrip();
+-	      meanPhiStrip = (*clusterIt1)->getMeanPhiStrip() * (*clusterIt1)->getTotCharge() / totCharge + (*clusterIt2)->getMeanPhiStrip() * (*clusterIt2)->getTotCharge() / totCharge;
+-
+-	      (*clusterIt2)->setMeanRStrip(meanRStrip);
+-	      (*clusterIt2)->setMeanPhiStrip(meanPhiStrip);
+-	      (*clusterIt2)->setTotCharge(totCharge);
+-	      (*clusterIt2)->setTotChargeErr(totChargeErr);
+-	      (*clusterIt2)->setNRawHits(clusterSize);
+-	      (*clusterIt2)->setNRawHitsR(clusterSizeR);
+-	      (*clusterIt2)->setNRawHitsPhi(clusterSizePhi);
+-	      (*clusterIt2)->setIdTruth(idTruth);
+-	      (*clusterIt2)->setApv(apv);
+-
+-	      int distance1 = std::distance(clustersVec[sensorIdx][phiIdx1].begin(), clusterIt1);
+-          delete *clusterIt1;
+-	      clustersVec[sensorIdx][phiIdx1].erase(clusterIt1);
+-
+-	      if (distance1 == 0)
+-		clusterIt1 = clustersVec[sensorIdx][phiIdx1].begin();
+-	      else
+-		--clusterIt1;
+-	    }//end merge
+-	  }//end clusters vector 2 loop
+-	}//end clusters vector 1 loop
+-      }//end phi cluster number cut
++      std::vector<StFstCluster *> &vec1 = clustersVec[sensorIdx][phiIdx1];
++      std::vector<StFstCluster *> &vec2 = clustersVec[sensorIdx][phiIdx2];
++
++      size_t i1 = 0;
++      while (i1 < vec1.size()) {
++        StFstCluster *c1 = vec1[i1];
++        StFstCluster *c2 = 0;
++
++        for (size_t i2 = 0; i2 < vec2.size(); i2++) {
++          float rstripDistance = c1->getMeanRStrip() - vec2[i2]->getMeanRStrip();
++          if (fabs(rstripDistance) < maxRStripDistance) { c2 = vec2[i2]; break; }
++        }
++
++        if (!c2) { ++i1; continue; }
++
++        // merge c1 into c2 (c2 keeps going to the next phistrip)
++        maxTb   = c1->getMaxTimeBin();
++        idTruth = c1->getIdTruth();
++        apv     = c1->getApv();
++        if(c1->getTotCharge() < c2->getTotCharge()) {
++          maxTb   = c2->getMaxTimeBin();
++          idTruth = c2->getIdTruth();
++          apv     = c2->getApv();
++        }
++
++        totCharge      = c1->getTotCharge() + c2->getTotCharge();
++        totChargeErr   = sqrt((c1->getTotChargeErr() * c1->getTotChargeErr() * c1->getNRawHits() + c2->getTotChargeErr() * c2->getTotChargeErr() * c2->getNRawHits()) / (c1->getNRawHits() + c2->getNRawHits()));
++        clusterSize    = c1->getNRawHits() + c2->getNRawHits();
++        int maxClusterR1 = c1->getMeanRStrip();
++        int minClusterR1 = c1->getMeanRStrip() - c1->getNRawHitsR() + 1;
++        int maxClusterR2 = c2->getMeanRStrip();
++        int minClusterR2 = c2->getMeanRStrip() - c2->getNRawHitsR() + 1;
++        int maxClusterR = maxClusterR1 > maxClusterR2 ? maxClusterR1 : maxClusterR2;
++        int minClusterR = minClusterR1 < minClusterR2 ? minClusterR1 : minClusterR2;
++        clusterSizeR   = maxClusterR - minClusterR + 1;
++        clusterSizePhi = c1->getNRawHitsPhi() + c2->getNRawHitsPhi();
++        meanRStrip     = c1->getMeanRStrip();
++        if (c2->getMeanRStrip() > c1->getMeanRStrip())
++          meanRStrip  = c2->getMeanRStrip();
++        meanPhiStrip = c1->getMeanPhiStrip() * c1->getTotCharge() / totCharge + c2->getMeanPhiStrip() * c2->getTotCharge() / totCharge;
++
++        c2->setMeanRStrip(meanRStrip);
++        c2->setMeanPhiStrip(meanPhiStrip);
++        c2->setTotCharge(totCharge);
++        c2->setTotChargeErr(totChargeErr);
++        c2->setNRawHits(clusterSize);
++        c2->setNRawHitsR(clusterSizeR);
++        c2->setNRawHitsPhi(clusterSizePhi);
++        c2->setIdTruth(idTruth);
++        c2->setApv(apv);
++
++        delete c1;
++        vec1.erase(vec1.begin() + i1);   // do not advance i1: the next cluster moved into slot i1
++      }//end clusters vector 1 loop
+     }//end current sensor cluster loop
+   }//end all sensor clustering loop
+ 
+@@ -224,7 +217,7 @@ Int_t StFstScanRadiusClusterAlgo::doClustering(const StFstCollection &fstCollect
+       if (clustersVec[sensorIdx][phiIdx].size() <= 0) continue;
+ 
+       for (clusterIt = clustersVec[sensorIdx][phiIdx].begin(); clusterIt != clustersVec[sensorIdx][phiIdx].end(); ++clusterIt)
+-	clusters.getClusterVec().push_back(*clusterIt);
++        clusters.getClusterVec().push_back(*clusterIt);
+ 
+       rawHitsVec[sensorIdx][phiIdx].clear();
+       clustersVec[sensorIdx][phiIdx].clear();
+@@ -233,3 +226,5 @@ Int_t StFstScanRadiusClusterAlgo::doClustering(const StFstCollection &fstCollect
+ 
+   return kStOk;
+ }
++
++ClassImp(StFstScanRadiusClusterAlgo)
+diff --git a/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.h b/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.h
+index 800c3bed..da801df8 100644
+--- a/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.h
++++ b/StRoot/StFstClusterMaker/StFstScanRadiusClusterAlgo.h
+@@ -1,6 +1,7 @@
+ #ifndef StFstScanRadiusClusterAlgo_hh
+ #define StFstScanRadiusClusterAlgo_hh
+ 
++#include "Rtypes.h"
+ #include "StFstClusterMaker/StFstIClusterAlgo.h"
+ 
+ class StFstCollection;
+@@ -20,15 +21,33 @@ class StFstClusterCollection;
+  * 3) Does clustering in neighboring phistrips.
+  * 4) Fill hit collections.
+  *
++ * Merge-across-r switch (setMergeAcrossR):
++ *  false (default): every raw hit is its own proto-cluster in step 2 (no
++ *         merging of different r strips in one phistrip), and step 3 merges
++ *         neighbouring phistrips only if they have the same r strip.
++ *  true : original behaviour (all r strips of a phistrip merged, step-3
++ *         cut |dr| < 3.5 r strips).
++ *
+  * \author Shenghui Zhang \date Sep 2021
+  */
+ class StFstScanRadiusClusterAlgo : public StFstIClusterAlgo
+ {
+-   ~StFstScanRadiusClusterAlgo(){}
++public:
++   StFstScanRadiusClusterAlgo() : mMergeAcrossR(false) {}
++   virtual ~StFstScanRadiusClusterAlgo() {}
++
++   /// true = original behaviour (merge all r strips of one phistrip)
++   void setMergeAcrossR(bool merge = false) { mMergeAcrossR = merge; }
++
+ protected:
+    enum {kFstScanRadiusClusterAlgo = 2};
+ 
+    virtual Int_t doClustering(const StFstCollection &fstCollection, StFstRawHitCollection &rawHits, StFstClusterCollection &clusters );
++
++private:
++   bool mMergeAcrossR;
++
++   ClassDef(StFstScanRadiusClusterAlgo, 0)   // dictionary, so macros can create/configure it
+ };
+ 
+ #endif
+diff --git a/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.cxx b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.cxx
+new file mode 100644
+index 00000000..cffbb69b
+--- /dev/null
++++ b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.cxx
+@@ -0,0 +1,232 @@
++#include "StFstClusterMaker/StFstStripGroupClusterAlgo.h"
++
++#include "St_base/StMessMgr.h"
++#include "StEvent/StEnumerations.h"
++#include "StEvent/StFstConsts.h"
++#include "StEvent/StFstRawHit.h"
++#include "StFstUtil/StFstCollection.h"
++#include "StFstUtil/StFstRawHitCollection.h"
++#include "StFstUtil/StFstCluster.h"
++#include "StFstUtil/StFstClusterCollection.h"
++
++#include <cmath>
++#include <map>
++#include <vector>
++
++
++StFstStripGroupClusterAlgo::StFstStripGroupClusterAlgo() :
++   mNeighborSnrCut(0.), mSeedSnrCut(0.), mTbMin(0), mTbMax(255),
++   mSplitValleyFrac(0.6), mMaxTbDiff(-1)
++{
++   // the base class has no constructor; StFstClusterMaker::Make() sets these
++   // before every call, but give them sane values anyway
++   mSplitCluster = true;
++   mTimeBin      = 255;
++}
++
++
++float StFstStripGroupClusterAlgo::peakCharge(const StFstRawHit *hit) const
++{
++   int tb = hit->getMaxTimeBin();
++   if (tb < 0 || tb >= kFstNumTimeBins) tb = StFstRawHit::getDefaultTimeBin();
++   return hit->getCharge(tb);
++}
++
++
++bool StFstStripGroupClusterAlgo::isSeed(const StFstRawHit *hit) const
++{
++   if (hit->getSeedhitflag() != 1) return false;
++   if (mSeedSnrCut <= 0) return true;
++
++   int tb = hit->getMaxTimeBin();
++   if (tb < 0 || tb >= kFstNumTimeBins) tb = StFstRawHit::getDefaultTimeBin();
++   const float err = hit->getChargeErr(tb);
++   return err > 0 && hit->getCharge(tb) / err >= mSeedSnrCut;
++}
++
++
++Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollection,
++                                        StFstRawHitCollection &rawHits,
++                                        StFstClusterCollection &clusters)
++{
++   const int nTimeBins = fstCollection.getNumTimeBins();
++
++   //---------------------------------------------------------------------------
++   // Step 1: group by (sensor, r strip). r strip is 0-7 across the wedge
++   // (0-3 inner sensor, 4-7 outer), phi strip 0-127. Raw hits are only read,
++   // never copied or deleted.
++   //---------------------------------------------------------------------------
++   static const int kNPhi = kFstNumPhiSegPerSensor;
++   std::vector<const StFstRawHit *> grid(kFstNumSensorsPerWedge * kFstNumRStripsPerWedge * kNPhi, nullptr);
++   auto cell = [&](int s, int r, int p) -> const StFstRawHit *& {
++      return grid[(s * kFstNumRStripsPerWedge + r) * kNPhi + p];
++   };
++
++   for (const StFstRawHit *hit : rawHits.getRawHitVec()) {
++      if (!hit) continue;
++      const int s = hit->getSensor(), r = hit->getRStrip(), p = hit->getPhiStrip();
++      if (s < 0 || s >= kFstNumSensorsPerWedge || r < 0 || r >= kFstNumRStripsPerWedge || p < 0 || p >= kNPhi) {
++         LOG_WARN << "StFstStripGroupClusterAlgo: raw hit out of range sensor " << s << " r " << r << " phi " << p << endm;
++         continue;
++      }
++      const StFstRawHit *&c = cell(s, r, p);
++      if (!c || peakCharge(hit) > peakCharge(c)) c = hit;   // duplicates should not happen
++   }
++
++   // strip accepted into a strip group: seed, or passes the optional neighbour cut
++   auto accept = [&](const StFstRawHit *hit) -> bool {
++      if (!hit) return false;
++      if (mNeighborSnrCut <= 0 || isSeed(hit)) return true;
++      int tb = hit->getMaxTimeBin();
++      if (tb < 0 || tb >= kFstNumTimeBins) tb = StFstRawHit::getDefaultTimeBin();
++      const float err = hit->getChargeErr(tb);
++      return err > 0 && hit->getCharge(tb) / err >= mNeighborSnrCut;
++   };
++
++   struct Segment { int first, last; float wFirst, wLast; };
++
++   int clusterLabel = 0;
++
++   for (int s = 0; s < kFstNumSensorsPerWedge; ++s) {
++      for (int r = 0; r < kFstNumRStripsPerWedge; ++r) {
++
++         //---------------------------------------------------------------------
++         // Step 2: strip groups = contiguous accepted strips in phi
++         //---------------------------------------------------------------------
++         int p = 0;
++         while (p < kNPhi) {
++            if (!accept(cell(s, r, p))) { ++p; continue; }
++
++            std::vector<const StFstRawHit *> group;
++            while (p < kNPhi && accept(cell(s, r, p))) group.push_back(cell(s, r, p++));
++
++            const int n = group.size();
++            std::vector<float> q(n);
++            std::vector<bool>  seed(n);
++            bool anySeed = false;
++            for (int i = 0; i < n; ++i) {
++               q[i] = peakCharge(group[i]);
++               seed[i] = isSeed(group[i]);
++               anySeed = anySeed || seed[i];
++            }
++
++            //------------------------------------------------------------------
++            // Step 3: seed requirement and split at local minima
++            //------------------------------------------------------------------
++            if (!anySeed) continue;
++
++            std::vector<Segment> segments;
++            segments.push_back({0, n - 1, 1.f, 1.f});
++
++            if (mSplitCluster && n >= 3) {
++               std::vector<int> peaks;   // seed strips that are local maxima
++               for (int i = 0; i < n; ++i) {
++                  if (!seed[i]) continue;
++                  if (i > 0     && !(q[i] >  q[i - 1])) continue;
++                  if (i < n - 1 && !(q[i] >= q[i + 1])) continue;
++                  peaks.push_back(i);
++               }
++
++               if (peaks.size() >= 2) {
++                  segments.clear();
++                  int   start  = 0;
++                  float wStart = 1.f;
++                  int   a      = peaks[0];
++
++                  for (size_t k = 1; k < peaks.size(); ++k) {
++                     const int b = peaks[k];
++                     int v = a + 1;
++                     for (int i = a + 1; i < b; ++i) if (q[i] < q[v]) v = i;
++
++                     if (v < b && q[v] < mSplitValleyFrac * std::min(q[a], q[b])) {
++                        // share the valley strip between the two clusters in
++                        // proportion to the two peak heights
++                        const float wLeft = q[a] / (q[a] + q[b]);
++                        segments.push_back({start, v, wStart, wLeft});
++                        start  = v;
++                        wStart = 1.f - wLeft;
++                        a      = b;
++                     }
++                     else if (q[b] > q[a]) {
++                        a = b;   // no split: keep the higher peak as reference
++                     }
++                  }
++                  segments.push_back({start, n - 1, wStart, 1.f});
++               }
++            }
++
++            //------------------------------------------------------------------
++            // Steps 4 and 5: time window and output, one cluster per segment
++            //------------------------------------------------------------------
++            for (const Segment &seg : segments) {
++               auto weight = [&](int i) {
++                  float w = 1.f;
++                  if (i == seg.first) w *= seg.wFirst;
++                  if (i == seg.last)  w *= seg.wLast;
++                  return w;
++               };
++
++               // cluster seed = highest (weighted) seed strip in the segment
++               int iSeed = -1;
++               for (int i = seg.first; i <= seg.last; ++i)
++                  if (seed[i] && (iSeed < 0 || weight(i) * q[i] > weight(iSeed) * q[iSeed])) iSeed = i;
++               if (iSeed < 0) continue;
++
++               const StFstRawHit *seedHit = group[iSeed];
++               int seedTb = seedHit->getMaxTimeBin();
++               if (seedTb < 0 || seedTb >= nTimeBins) seedTb = StFstRawHit::getDefaultTimeBin();
++
++               if (seedTb < mTbMin || seedTb > mTbMax) continue;   // step 4
++
++               const int usedTb = (mTimeBin < nTimeBins) ? mTimeBin : seedTb;
++
++               float sumQ = 0., sumW = 0., sumQPhi = 0., sumErr2 = 0.;
++               int   nStrips = 0;
++               std::map<unsigned short, float> truthCharge;
++
++               for (int i = seg.first; i <= seg.last; ++i) {
++                  const StFstRawHit *hit = group[i];
++                  if (mMaxTbDiff >= 0 && i != iSeed &&
++                      std::abs((int)hit->getMaxTimeBin() - seedTb) > mMaxTbDiff) continue;
++
++                  const float w   = weight(i);
++                  const float c   = w * hit->getCharge(usedTb);
++                  const float err = w * hit->getChargeErr(usedTb);
++                  const float cw  = c > 0 ? c : 0.f;
++
++                  sumQ    += c;
++                  sumW    += cw;
++                  sumQPhi += cw * hit->getPhiStrip();
++                  sumErr2 += err * err;
++                  ++nStrips;
++                  truthCharge[hit->getIdTruth()] += cw;
++               }
++
++               const float meanPhi = sumW > 0 ? sumQPhi / sumW : (float)seedHit->getPhiStrip();
++
++               // dominant MC contributor (0 = background / data)
++               unsigned short idTruth = 0;
++               float best = -1.;
++               for (const auto &kv : truthCharge)
++                  if (kv.first != 0 && kv.second > best) { best = kv.second; idTruth = kv.first; }
++
++               const int wedge = seedHit->getWedge();
++               StFstCluster *cl = new StFstCluster(wedge * 10000 + clusterLabel, seedHit->getDisk(), wedge, s,
++                                                   seedHit->getApv(), (float)r, meanPhi, sumQ, std::sqrt(sumErr2),
++                                                   kFstStripGroupClusterAlgo);
++               cl->setNRawHits(nStrips);
++               cl->setNRawHitsR(1);
++               cl->setNRawHitsPhi(nStrips);
++               cl->setMaxTimeBin(seedTb);
++               cl->setIdTruth(idTruth);
++               clusters.getClusterVec().push_back(cl);
++               ++clusterLabel;
++            }
++         } // strip groups
++      } // r strip
++   } // sensor
++
++   return kStOk;
++}
++
++ClassImp(StFstStripGroupClusterAlgo)
+diff --git a/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.h b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.h
+new file mode 100644
+index 00000000..b7d5e7fa
+--- /dev/null
++++ b/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.h
+@@ -0,0 +1,76 @@
++#ifndef StFstStripGroupClusterAlgo_hh
++#define StFstStripGroupClusterAlgo_hh
++
++#include "Rtypes.h"
++#include "StFstClusterMaker/StFstIClusterAlgo.h"
++
++class StFstCollection;
++class StFstRawHit;
++class StFstRawHitCollection;
++class StFstClusterCollection;
++
++
++/**
++ * Strip-group FST clustering (replacement candidate for StFstScanRadiusClusterAlgo).
++ * Called once per wedge by StFstIClusterAlgo::doClustering(StFstCollection&).
++ *
++ * 1) Sort    raw hits by (sensor, r strip) inside the wedge; never merge across
++ *            r segments or across sensors.
++ * 2) Group   sort strips by phi and form strip groups: contiguous strips (|dphi| = 1)
++ *            that passed zero suppression (and the optional neighbour cut).
++ * 3) Seed    keep strip groups with >= 1 seed strip; optionally split a group at local
++ *            minima between two seed peaks (controlled by setSplitFlag(), which
++ *            StFstClusterMaker sets, default true).
++ * 4) Time    require the cluster seed's max time bin to be in [tbMin, tbMax].
++ * 5) Output  charge-weighted phi strip (float), r strip index (the hit maker
++ *            converts it to the segment centre), charge error summed in
++ *            quadrature. Clustering type = 3.
++ *
++ * All cuts default to values that reproduce "no extra cut", so the default
++ * behaviour differs from scan-radius only by steps 1, 2, 3 and 5.
++ */
++class StFstStripGroupClusterAlgo : public StFstIClusterAlgo
++{
++public:
++   StFstStripGroupClusterAlgo();
++   virtual ~StFstStripGroupClusterAlgo() {}
++
++   /// keep the base-class wedge loop visible (otherwise hidden by the override)
++   using StFstIClusterAlgo::doClustering;
++
++   /// A strip joins a strip group only if charge/chargeErr (at its own max time bin)
++   /// >= snr. Seed strips always pass. Default 0 = keep every ZS strip.
++   void setNeighborSnrCut(float snr)            { mNeighborSnrCut = snr; }
++   /// Extra seed requirement on top of the raw-hit seed flag: charge/chargeErr
++   /// >= snr at the strip's max time bin. Default 0 = seed flag only.
++   void setSeedSnrCut(float snr)                { mSeedSnrCut = snr; }
++   /// In-time window for the seed's max time bin (inclusive). Default [0,255] = off.
++   void setTimeWindow(int tbMin, int tbMax)     { mTbMin = tbMin; mTbMax = tbMax; }
++   /// Split two seed peaks if the lowest strip between them is below
++   /// frac * min(peak1, peak2). Default 0.6. Only used if the split flag is on.
++   void setSplitValleyFraction(float frac)      { mSplitValleyFrac = frac; }
++   /// Neighbour strips whose max time bin differs from the seed's by more than
++   /// this are dropped from the cluster. Default -1 = off.
++   void setMaxTimeBinDiff(int d)                { mMaxTbDiff = d; }
++
++   enum {kFstStripGroupClusterAlgo = 3};
++
++protected:
++   virtual Int_t doClustering(const StFstCollection &fstCollection,
++                              StFstRawHitCollection &rawHits,
++                              StFstClusterCollection &clusters);
++
++private:
++   bool  isSeed(const StFstRawHit *hit) const;
++   float peakCharge(const StFstRawHit *hit) const;   ///< charge at its own max time bin
++
++   float mNeighborSnrCut;
++   float mSeedSnrCut;
++   int   mTbMin, mTbMax;
++   float mSplitValleyFrac;
++   int   mMaxTbDiff;
++
++   ClassDef(StFstStripGroupClusterAlgo, 0)
++};
++
++#endif
+diff --git a/StRoot/StFstClusterMaker/macros/runFstCompare.sh b/StRoot/StFstClusterMaker/macros/runFstCompare.sh
+new file mode 100755
+index 00000000..d2e894a5
+--- /dev/null
++++ b/StRoot/StFstClusterMaker/macros/runFstCompare.sh
+@@ -0,0 +1,40 @@
++#!/bin/bash
++# Run the same DAQ file through bfc.C once per FST cluster algorithm, each in its
++# own directory (bfc names the outputs after the input, so runs would overwrite
++# each other). Uses the FSTCLU_ALGO hook in StRoot/macros/bfc.C.
++#
++# Usage, from the top of a star-sw checkout built with cons (after starver/setup):
++#   StRoot/StFstClusterMaker/macros/runFstCompare.sh /path/to/st_fwd_xxx.daq 100 ["<chain>"] ["default scanorig scan group"]
++#
++#   default  : chain default, FSTCLU_ALGO unset
++#   scanorig : StFstScanRadiusClusterAlgo, original behaviour (merge across r)
++#   scan     : StFstScanRadiusClusterAlgo, no merge across r
++#   group    : StFstStripGroupClusterAlgo (cuts from FSTCLU_* variables, else class defaults)
++#
++# Each run directory gets links to the checkout's StRoot and .$STAR_HOST_SYS, so the
++# locally built libraries and macros (STAR's relative library/macro paths) are used.
++# The default chain is an assumption (2022 FST/FTT chain with fstMuRawHit): pass the
++# chain that produced your data as the third argument.
++set -u
++TOP=$(pwd)
++DAQ=$(readlink -f "$1")
++NEV=${2:-100}
++CHAIN=${3:-"B2022a,BAna,ppOpt,trgd,ZDCvtx,fcs,fst,ftt,fstMuRawHit,-ITTF,-TpcIT,-iTpcIT,-tpx,-tpcx,-TpcHitMover,BEmcChkStat,-EventQA,-picoWrite"}
++ALGOS=${4:-"default scanorig scan group"}
++
++[ -d "$TOP/StRoot" ] || { echo "run this from the top of your star-sw checkout"; exit 1; }
++[ -f "$DAQ" ]        || { echo "no such file: $1"; exit 1; }
++
++for a in $ALGOS; do
++   d="$TOP/fstclu_$a"
++   mkdir -p "$d"
++   ln -sfn "$TOP/StRoot" "$d/StRoot"
++   [ -n "${STAR_HOST_SYS:-}" ] && [ -d "$TOP/.$STAR_HOST_SYS" ] && ln -sfn "$TOP/.$STAR_HOST_SYS" "$d/.$STAR_HOST_SYS"
++   (
++      cd "$d" || exit 1
++      if [ "$a" = default ]; then unset FSTCLU_ALGO; else export FSTCLU_ALGO=$a; fi
++      echo "=== $a -> $d/bfc.log"
++      root4star -b -q -l "bfc.C(1,$NEV,\"$CHAIN\",\"$DAQ\")" > bfc.log 2>&1
++      echo "    exit code $?; FST lines:"; grep -E "ConfigureFstClusterAlgo|FST clustering algorithm" bfc.log | head -3
++   )
++done
+diff --git a/StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C b/StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C
+new file mode 100644
+index 00000000..3d007fb4
+--- /dev/null
++++ b/StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C
+@@ -0,0 +1,67 @@
++// Test macro: run the standard BFC chain, but swap the FST clustering algorithm
++// before Init(). No change to bfc.C or to the default chain is needed.
++//
++// Usage (from a star-sw checkout where StFstClusterMaker has been built with cons):
++//   root4star -b -q 'StRoot/StFstClusterMaker/macros/runFstStripGroupCluster.C(100, "st_fwd_xxx.daq", "<your usual FST chain options>", 1)'
++//
++//   algo = 0 : chain default (StFstClusterMaker creates StFstScanRadiusClusterAlgo)
++//   algo = 1 : StFstStripGroupClusterAlgo (cuts from the arguments below)
++//   algo = 2 : StFstScanRadiusClusterAlgo, setMergeAcrossR(true)  (original behaviour)
++//   algo = 3 : StFstScanRadiusClusterAlgo, setMergeAcrossR(false) (no merging across r)
++//
++// Run each choice on the same input in its own directory (output names follow the
++// input), or use macros/runFstCompare.sh with the FSTCLU_ALGO hook in bfc.C.
++// In StFstHitCollection the clustering type is 2 (scan-radius) or 3 (strip-group).
++
++class StBFChain;
++class StMaker;
++
++void runFstStripGroupCluster(int         nEvents     = 100,
++                      const char *inFile      = "input.daq",
++                      const char *chainOpts   = "",      // your usual FST/forward chain string
++                      int         algo        = 1,
++                      bool        split       = true,    // split at local minima
++                      float       neighborSnr = 0.,      // 0 = keep all ZS strips
++                      float       seedSnr     = 0.,      // 0 = raw-hit seed flag only
++                      int         tbMin       = 0,       // in-time window for the seed max time bin
++                      int         tbMax       = 255,     // [0,255] = no timing cut
++                      float       valleyFrac  = 0.6,
++                      int         maxTbDiff   = -1)      // -1 = off
++{
++   gROOT->LoadMacro("bfc.C");
++   bfc(-1, chainOpts, inFile);          // Last < 0: makers are created but not initialised
++   StBFChain *ch = (StBFChain *) gROOT->ProcessLine("chain;");
++
++   StMaker *clu = ch->GetMaker("fst_cluster");
++   if (!clu) { cout << "runFstStripGroupCluster: no fst_cluster maker in this chain" << endl; return; }
++
++   gROOT->ProcessLine(Form("((StFstClusterMaker*)%p)->setClusterSplitFlag(%d);", (void *) clu, split ? 1 : 0));
++
++   if (algo == 1) {
++      gROOT->ProcessLine(Form(
++         "{ StFstStripGroupClusterAlgo *a = new StFstStripGroupClusterAlgo();"
++         "  a->setNeighborSnrCut(%f); a->setSeedSnrCut(%f);"
++         "  a->setTimeWindow(%d, %d); a->setSplitValleyFraction(%f); a->setMaxTimeBinDiff(%d);"
++         "  ((StFstClusterMaker*)%p)->setClusterAlgo(a); }",
++         neighborSnr, seedSnr, tbMin, tbMax, valleyFrac, maxTbDiff, (void *) clu));
++      cout << "runFstStripGroupCluster: using StFstStripGroupClusterAlgo" << endl;
++   }
++   else if (algo == 2 || algo == 3) {
++      gROOT->ProcessLine(Form(
++         "{ StFstScanRadiusClusterAlgo *a = new StFstScanRadiusClusterAlgo(); a->setMergeAcrossR(%d);"
++         "  ((StFstClusterMaker*)%p)->setClusterAlgo(a); }",
++         algo == 2 ? 1 : 0, (void *) clu));
++      cout << "runFstStripGroupCluster: using StFstScanRadiusClusterAlgo, merge across r = " << (algo == 2) << endl;
++   }
++   else if (algo == 0) {
++      cout << "runFstStripGroupCluster: using the chain default (StFstScanRadiusClusterAlgo)" << endl;
++   }
++   else {
++      cout << "runFstStripGroupCluster: unknown algo " << algo << " (use 0-3)" << endl;
++      return;
++   }
++
++   if (ch->Init() >= kStEOF) { cout << "runFstStripGroupCluster: Init failed" << endl; return; }
++   ch->EventLoop(1, nEvents);
++   ch->Finish();
++}

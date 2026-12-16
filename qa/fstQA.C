@@ -1,14 +1,14 @@
 // fstQA.C -- FST cluster QA: compare the FstHits of two MuDsts made from the same DAQ
 // input with two cluster algorithms (e.g. original StFstScanRadiusClusterAlgo vs
-// StFstRunClusterAlgo). Same quantities as fstQA.py.
+// StFstStripGroupClusterAlgo). Same quantities as fstQA.py.
 //
 // Reads the split MuDst branches directly (MakeClass style), so no STAR libraries are
 // needed: runs in plain root or root4star, ROOT5 or ROOT6.
 //
-//   root -b -q 'fstQA.C("old.MuDst.root", "new.MuDst.root", "scan-radius", "run-based", "fstQA")'
+//   root -b -q 'fstQA.C("old.MuDst.root", "new.MuDst.root", "scan-radius", "strip-group", "fstQA")'
 //   (wildcards allowed: "old/*.MuDst.root")
 // ROOT5 / root4star (CINT) must compile it with ACLiC -- note the "+":
-//   root4star -b -q 'fstQA.C+("old.MuDst.root", "new.MuDst.root", "scan-radius", "run-based", "fstQA")'
+//   root4star -b -q 'fstQA.C+("old.MuDst.root", "new.MuDst.root", "scan-radius", "strip-group", "fstQA")'
 // Run interpreted under CINT, it only prints this reminder. ROOT6 works either way.
 //
 // Output: <out>.pdf (overlays normalised per event), <out>.root (histograms),
@@ -19,7 +19,7 @@
 // ROOT5 interpreter: CINT cannot run this macro, ask for the compiled version
 void fstQA(const char * = "", const char * = "", const char * = "old", const char * = "new", const char * = "fstQA")
 {
-   cout << "fstQA: with ROOT5 run it compiled (note the +):  root4star -b -q 'fstQA.C+(\"old.MuDst.root\", \"new.MuDst.root\", \"scan-radius\", \"run-based\", \"fstQA\")'" << endl;
+   cout << "fstQA: with ROOT5 run it compiled (note the +):  root4star -b -q 'fstQA.C+(\"old.MuDst.root\", \"new.MuDst.root\", \"scan-radius\", \"strip-group\", \"fstQA\")'" << endl;
 }
 #else
 

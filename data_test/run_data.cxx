@@ -1,14 +1,14 @@
 // Run FST cluster algorithms on raw hits exported from a MuDst (stub STAR classes).
 //   A = original StFstScanRadiusClusterAlgo (akio202607, use-after-free lines removed)
 //   B = modified StFstScanRadiusClusterAlgo, default (no merge across r)
-//   C = StFstRunClusterAlgo, default cuts
+//   C = StFstStripGroupClusterAlgo, default cuts
 // Build (from fst-cluster/): see README.txt
 // Input : rawhits.txt  (ev channelId geoId seedflag maxTb idTruth q[9] err[9])
 // Output: clusters_A.txt, clusters_B.txt, clusters_C.txt
 //         (ev wedge sensor r phi q err n nR nPhi maxTb apv type)
 #include "StFstScanRadiusClusterAlgo.h"
 #include "StFstScanRadiusOrig.h"
-#include "StFstRunClusterAlgo.h"
+#include "StFstStripGroupClusterAlgo.h"
 #include "StFstUtil/StFstCollection.h"
 #include <cstdio>
 #include <vector>
@@ -47,7 +47,7 @@ int main()
          StFstIClusterAlgo *algo;
          if (a == 0) algo = new StFstScanRadiusOrig;
          else if (a == 1) algo = new StFstScanRadiusClusterAlgo;
-         else algo = new StFstRunClusterAlgo;
+         else algo = new StFstStripGroupClusterAlgo;
          algo->setUsedTimeBin(255);   // StFstClusterMaker default mTimeBin = UCHAR_MAX
          algo->setSplitFlag(true);    // StFstClusterMaker default mSplitCluster = true
 

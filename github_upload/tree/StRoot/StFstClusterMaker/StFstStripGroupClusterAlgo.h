@@ -1,5 +1,5 @@
-#ifndef StFstRunClusterAlgo_hh
-#define StFstRunClusterAlgo_hh
+#ifndef StFstStripGroupClusterAlgo_hh
+#define StFstStripGroupClusterAlgo_hh
 
 #include "Rtypes.h"
 #include "StFstClusterMaker/StFstIClusterAlgo.h"
@@ -11,14 +11,14 @@ class StFstClusterCollection;
 
 
 /**
- * Run-based FST clustering (replacement candidate for StFstScanRadiusClusterAlgo).
+ * Strip-group FST clustering (replacement candidate for StFstScanRadiusClusterAlgo).
  * Called once per wedge by StFstIClusterAlgo::doClustering(StFstCollection&).
  *
- * 1) Group   raw hits by (sensor, r strip) inside the wedge; never merge across
+ * 1) Sort    raw hits by (sensor, r strip) inside the wedge; never merge across
  *            r segments or across sensors.
- * 2) Run     sort strips by phi and form runs of contiguous strips (|dphi| = 1)
+ * 2) Group   sort strips by phi and form strip groups: contiguous strips (|dphi| = 1)
  *            that passed zero suppression (and the optional neighbour cut).
- * 3) Seed    keep runs with >= 1 seed strip; optionally split a run at local
+ * 3) Seed    keep strip groups with >= 1 seed strip; optionally split a group at local
  *            minima between two seed peaks (controlled by setSplitFlag(), which
  *            StFstClusterMaker sets, default true).
  * 4) Time    require the cluster seed's max time bin to be in [tbMin, tbMax].
@@ -29,16 +29,16 @@ class StFstClusterCollection;
  * All cuts default to values that reproduce "no extra cut", so the default
  * behaviour differs from scan-radius only by steps 1, 2, 3 and 5.
  */
-class StFstRunClusterAlgo : public StFstIClusterAlgo
+class StFstStripGroupClusterAlgo : public StFstIClusterAlgo
 {
 public:
-   StFstRunClusterAlgo();
-   virtual ~StFstRunClusterAlgo() {}
+   StFstStripGroupClusterAlgo();
+   virtual ~StFstStripGroupClusterAlgo() {}
 
    /// keep the base-class wedge loop visible (otherwise hidden by the override)
    using StFstIClusterAlgo::doClustering;
 
-   /// A strip joins a run only if charge/chargeErr (at its own max time bin)
+   /// A strip joins a strip group only if charge/chargeErr (at its own max time bin)
    /// >= snr. Seed strips always pass. Default 0 = keep every ZS strip.
    void setNeighborSnrCut(float snr)            { mNeighborSnrCut = snr; }
    /// Extra seed requirement on top of the raw-hit seed flag: charge/chargeErr
@@ -53,7 +53,7 @@ public:
    /// this are dropped from the cluster. Default -1 = off.
    void setMaxTimeBinDiff(int d)                { mMaxTbDiff = d; }
 
-   enum {kFstRunClusterAlgo = 3};
+   enum {kFstStripGroupClusterAlgo = 3};
 
 protected:
    virtual Int_t doClustering(const StFstCollection &fstCollection,
@@ -70,7 +70,7 @@ private:
    float mSplitValleyFrac;
    int   mMaxTbDiff;
 
-   ClassDef(StFstRunClusterAlgo, 0)
+   ClassDef(StFstStripGroupClusterAlgo, 0)
 };
 
 #endif

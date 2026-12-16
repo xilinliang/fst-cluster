@@ -1,5 +1,5 @@
 bfc.C: optional FSTCLU_ALGO hook to choose the FST clustering algorithm
 
-Reads FSTCLU_ALGO (run | scan | scanorig), FSTCLU_SPLIT and FSTCLU_* cut
-variables after Instantiate() and before Init(). Does nothing when they are
-unset, so default bfc behaviour is unchanged.
+Reads FSTCLU_ALGO (group | scan | scanorig; "run" = old name of group),
+FSTCLU_SPLIT and FSTCLU_* cut variables after Instantiate() and before Init().
+Does nothing when they are unset, so default bfc behaviour is unchanged.

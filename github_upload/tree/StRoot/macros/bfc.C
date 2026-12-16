@@ -12,17 +12,18 @@
 // when FSTCLU_ALGO is unset. Applied after the makers are created and  //
 // before chain->Init(), i.e. before StFstClusterMaker::Init() would    //
 // create its default algorithm.                                        //
-//   FSTCLU_ALGO = run      : StFstRunClusterAlgo (clustering type 3)   //
+//   FSTCLU_ALGO = group    : StFstStripGroupClusterAlgo (type 3)       //
+//                 ("run" is still accepted, the algorithm's old name) //
 //                 scan     : StFstScanRadiusClusterAlgo,               //
 //                            setMergeAcrossR(false) (no r merging)     //
 //                 scanorig : StFstScanRadiusClusterAlgo,               //
 //                            setMergeAcrossR(true) (original akio202607)//
 //   FSTCLU_SPLIT = 0|1     : StFstClusterMaker::setClusterSplitFlag    //
-// StFstRunClusterAlgo cuts (unset = the class defaults):               //
+// StFstStripGroupClusterAlgo cuts (unset = the class defaults):        //
 //   FSTCLU_NEIGHBOR_SNR, FSTCLU_SEED_SNR, FSTCLU_TBMIN, FSTCLU_TBMAX,   //
 //   FSTCLU_VALLEY, FSTCLU_MAXTBDIFF                                    //
 // Example:                                                             //
-//   FSTCLU_ALGO=run root4star -b -q \                                  //
+//   FSTCLU_ALGO=group root4star -b -q \                                //
 //     'bfc.C(1,100,"<chain>","st_fwd_23072034_raw_5500027.daq")'       //
 // "scan"/"scanorig" need the modified StFstScanRadiusClusterAlgo       //
 // (with setMergeAcrossR) built in your star-sw.                        //
@@ -292,8 +293,8 @@ Int_t ConfigureFstClusterAlgo()
     splitCmd = Form("((StFstClusterMaker*)%p)->setClusterSplitFlag(%s);", (void *) mk, split == "1" ? "true" : "false");
   }
 
-  if (algo == "run") {
-    cmd += "{ StFstRunClusterAlgo *fstAlgo = new StFstRunClusterAlgo();";
+  if (algo == "group" || algo == "run") {   // "run": old name of the strip-group algorithm
+    cmd += "{ StFstStripGroupClusterAlgo *fstAlgo = new StFstStripGroupClusterAlgo();";
     const Char_t *v;
     if ((v = gSystem->Getenv("FSTCLU_NEIGHBOR_SNR"))) cmd += Form(" fstAlgo->setNeighborSnrCut(%g);", TString(v).Atof());
     if ((v = gSystem->Getenv("FSTCLU_SEED_SNR")))     cmd += Form(" fstAlgo->setSeedSnrCut(%g);", TString(v).Atof());
@@ -316,7 +317,7 @@ Int_t ConfigureFstClusterAlgo()
                 algo == "scanorig" ? "true" : "false", (void *) mk);
   }
   else if (algo != "") {
-    gMessMgr->Error() << "ConfigureFstClusterAlgo: unknown FSTCLU_ALGO '" << algo.Data() << "' (use run, scan or scanorig)" << endm;
+    gMessMgr->Error() << "ConfigureFstClusterAlgo: unknown FSTCLU_ALGO '" << algo.Data() << "' (use group, scan or scanorig)" << endm;
     return kStErr;
   }
 
