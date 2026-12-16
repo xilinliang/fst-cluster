@@ -14,6 +14,7 @@ Development area for a new cluster algorithm for the STAR Forward Silicon Tracke
 | `bfc.C`, `runFstCompare.sh` | Local bfc.C with the `FSTCLU_ALGO` hook, and a script running one DAQ file per algorithm |
 | `toy_test.cxx`, `test_scanradius.cxx`, `toy_stubs/` | Logic tests with stand-in STAR classes (no STAR needed) |
 | `data_test/` | Run all algorithms on the FST raw hits stored in a MuDst and compare (see its README) |
+| `qa/` | QA of two MuDsts made with the old and new cluster maker: `fstQA.C` (ROOT) and `fstQA.py` (uproot), see its README |
 | `github_upload/` | Patches against star-sw `akio202607` and the same files in `StRoot/` layout |
 
 ## Toy tests
