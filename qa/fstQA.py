@@ -10,7 +10,8 @@ Usage:
   python3 fstQA.py OLD.MuDst.root NEW.MuDst.root [--labels "scan-radius" "strip-group"] [--out fstQA]
   (several files per side: quote a glob, e.g. "old/*.MuDst.root")
 
-Output: <out>.pdf (overlays, normalised per event) and <out>_summary.txt
+Output: <out>.pdf (overlays, normalised per event; last page: raw hits vs phi strips and
+charge vs raw hits per cluster) and <out>_summary.txt
 """
 import argparse, glob, sys
 import numpy as np
@@ -20,6 +21,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.colors import LogNorm
 
 HIT = ["mHardwarePosition", "mMeanRStrip", "mMeanPhiStrip", "mCharge", "mChargeErr",
        "mNRawHits", "mNRawHitsR", "mNRawHitsPhi", "mMaxTimeBin", "mXYZ.fX", "mXYZ.fY", "mXYZ.fZ"]
@@ -229,6 +231,19 @@ def main():
         for ax, d, lab in zip(axs, (A, B), o.labels):
             ax.hist2d(d["mXYZ.fX"], d["mXYZ.fY"], bins=[np.linspace(-30, 30, 241)] * 2, cmin=1, cmap="viridis")
             ax.set_aspect("equal"); ax.set_title("%s: global x-y, all disks" % lab); ax.set_xlabel("x [cm]"); ax.set_ylabel("y [cm]")
+        fig.tight_layout(); pdf.savefig(fig); plt.close(fig)
+
+        # cluster size and charge correlations (hit counts, log colour scale)
+        fig, axs = plt.subplots(2, 2, figsize=(12, 10))
+        nb = np.arange(0.5, 65.5, 1)
+        for col, (d, lab) in enumerate(zip((A, B), o.labels)):
+            for row, (xk, yk, bins, xt, yt) in enumerate((
+                    ("mNRawHitsPhi", "mNRawHits", [nb, nb], "phi strips per cluster", "raw hits per cluster"),
+                    ("mNRawHits", "mCharge", [nb, np.linspace(0, 10000, 101)], "raw hits per cluster", "charge [ADC]"))):
+                ax = axs[row, col]
+                _, _, _, im = ax.hist2d(d[xk], d[yk], bins=bins, cmin=1, cmap="viridis", norm=LogNorm())
+                fig.colorbar(im, ax=ax, label="hits")
+                ax.set_xlabel(xt); ax.set_ylabel(yt); ax.set_title("%s: %s vs %s" % (lab, yt.split(" [")[0], xt))
         fig.tight_layout(); pdf.savefig(fig); plt.close(fig)
     print("\nwrote %s.pdf and %s_summary.txt" % (o.out, o.out))
 

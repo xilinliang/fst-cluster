@@ -11,7 +11,8 @@
 //   root4star -b -q 'fstQA.C+("old.MuDst.root", "new.MuDst.root", "scan-radius", "strip-group", "fstQA")'
 // Run interpreted under CINT, it only prints this reminder. ROOT6 works either way.
 //
-// Output: <out>.pdf (overlays normalised per event), <out>.root (histograms),
+// Output: <out>.pdf (overlays normalised per event; last page: raw hits vs phi strips and
+//         charge vs raw hits per cluster), <out>.root (histograms),
 //         <out>_summary.txt
 // Events are matched by (run id, event id); hits of unmatched events are ignored.
 
@@ -189,6 +190,8 @@ struct Hists {
    std::vector<TH1D *> h;
    TH1D *nHitEvt;
    TH2D *xy;
+   TH2D *rawVsPhi;   // raw hits per cluster vs phi strips per cluster
+   TH2D *qVsRaw;     // charge vs raw hits per cluster
    std::vector<double> charge, snr;
    double nHitsMultiR, nPhi1, nPhi2, nPhi3, sumNRaw, sumErr, nFrac, nRawTot, nSeed1, nSeed2, nSeed3, sumSeeds, nMatched, nUnmatched;
    Long64_t nHits, perDisk[4], perTb[10];
@@ -216,6 +219,8 @@ struct Hists {
       h.push_back(new TH1D("globalZ_" + tag,     ";global z [cm];hits / event / bin", 160, 145, 185));
       nHitEvt = new TH1D("nHitEvt_" + tag, ";hits per event;events", 50, 0, maxHits + 2);
       xy = new TH2D("globalXY_" + tag, ";global x [cm];global y [cm]", 240, -30, 30, 240, -30, 30);
+      rawVsPhi = new TH2D("nRawHitsVsPhi_" + tag, ";phi strips per cluster;raw hits per cluster", 64, 0.5, 64.5, 64, 0.5, 64.5);
+      qVsRaw = new TH2D("chargeVsNRawHits_" + tag, ";raw hits per cluster;charge [ADC]", 64, 0.5, 64.5, 100, 0, 10000);
    }
 
    void fill(const Reader &r) {
@@ -235,6 +240,8 @@ struct Hists {
          if (nseed < 0) ++nUnmatched; else { ++nMatched; sumSeeds += nseed; }
          if (nseed == 1) ++nSeed1; else if (nseed == 2) ++nSeed2; else if (nseed >= 3) ++nSeed3;
          xy->Fill(r.x[i], r.y[i]);
+         rawVsPhi->Fill(r.nRawHitsPhi[i], r.nRawHits[i]);
+         qVsRaw->Fill(r.nRawHits[i], r.q[i]);
          ++nHits;
          if (disk >= 1 && disk <= 3) ++perDisk[disk];
          if (r.maxTb[i] < 10) ++perTb[r.maxTb[i]];
@@ -396,6 +403,21 @@ void fstQA(const char *oldFiles, const char *newFiles, const char *oldLabel, con
    cxy->cd(1); HA.xy->SetTitle(TString::Format("%s: global x-y, all disks", oldLabel)); HA.xy->Draw("colz");
    cxy->cd(2); HB.xy->SetTitle(TString::Format("%s: global x-y, all disks", newLabel)); HB.xy->Draw("colz");
    pages.push_back(cxy);
+   // cluster size and charge correlations (hit counts, log z; entries beyond the axes are in the overflow)
+   TCanvas *c2d = new TCanvas("fstQA_2d", "", 1200, 1000);
+   c2d->Divide(2, 2);
+   TH2D *h2[4] = {HA.rawVsPhi, HB.rawVsPhi, HA.qVsRaw, HB.qVsRaw};
+   const char *lab2[4] = {oldLabel, newLabel, oldLabel, newLabel};
+   const char *what2[4] = {"raw hits vs phi strips per cluster", "raw hits vs phi strips per cluster",
+                           "charge vs raw hits per cluster", "charge vs raw hits per cluster"};
+   for (int k = 0; k < 4; k++) {
+      c2d->cd(k + 1);
+      gPad->SetLogz(1);
+      gPad->SetRightMargin(0.13);
+      h2[k]->SetTitle(TString::Format("%s: %s", lab2[k], what2[k]));
+      h2[k]->Draw("colz");
+   }
+   pages.push_back(c2d);
    for (size_t k = 0; k < pages.size(); k++)   // multi-page pdf: "(" opens, ")" closes
       pages[k]->Print(k == 0 ? pdf + "(" : (k + 1 == pages.size() ? pdf + ")" : pdf));
 
