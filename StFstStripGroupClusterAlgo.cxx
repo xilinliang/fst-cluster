@@ -16,12 +16,24 @@
 
 StFstStripGroupClusterAlgo::StFstStripGroupClusterAlgo() :
    mNeighborSnrCut(0.), mSeedSnrCut(0.), mTbMin(0), mTbMax(255),
-   mSplitValleyFrac(0.6), mMaxTbDiff(-1)
+   mSplitValleyFrac(0.6), mMaxTbDiff(-1), mPrintSplitStats(true),
+   mNEvents(0), mNEventsWithSplit(0)
 {
+   for (int i = 0; i < kNSplitStat; ++i) mStatEvent[i] = mStatTotal[i] = 0;
    // the base class has no constructor; StFstClusterMaker::Make() sets these
    // before every call, but give them sane values anyway
    mSplitCluster = true;
    mTimeBin      = 255;
+}
+
+
+void StFstStripGroupClusterAlgo::printSplitStats() const
+{
+   const Long64_t *t = mStatTotal;
+   LOG_INFO << "FstSplitStats total: events " << mNEvents << " eventsWithSplit " << mNEventsWithSplit
+            << " groups " << t[kGroups] << " cand " << t[kCand] << " valleys " << t[kValleys]
+            << " split " << t[kSplit] << " notSplit " << t[kNotSplit] << " splitGroups " << t[kSplitGroups]
+            << " (valley fraction " << mSplitValleyFrac << ", split flag " << (mSplitCluster ? "on" : "off") << ")" << endm;
 }
 
 
@@ -50,6 +62,12 @@ Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollect
                                         StFstClusterCollection &clusters)
 {
    const int nTimeBins = fstCollection.getNumTimeBins();
+
+   // split counters: StFstIClusterAlgo::doClustering(StFstCollection&) calls this for
+   // wedges 0..35 in order, so wedge 0 starts an event and wedge 35 ends it
+   if (&rawHits == fstCollection.getRawHitCollection(0))
+      for (int i = 0; i < kNSplitStat; ++i) mStatEvent[i] = 0;
+   const bool lastWedge = (&rawHits == fstCollection.getRawHitCollection(kFstNumWedges - 1));
 
    //---------------------------------------------------------------------------
    // Step 1: group by (sensor, r strip). r strip is 0-7 across the wedge
@@ -114,6 +132,7 @@ Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollect
             // Step 3: seed requirement and split at local minima
             //------------------------------------------------------------------
             if (!anySeed) continue;
+            ++mStatEvent[kGroups];
 
             std::vector<Segment> segments;
             segments.push_back({0, n - 1, 1.f, 1.f});
@@ -128,6 +147,7 @@ Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollect
                }
 
                if (peaks.size() >= 2) {
+                  ++mStatEvent[kCand];
                   segments.clear();
                   int   start  = 0;
                   float wStart = 1.f;
@@ -138,7 +158,9 @@ Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollect
                      int v = a + 1;
                      for (int i = a + 1; i < b; ++i) if (q[i] < q[v]) v = i;
 
+                     ++mStatEvent[kValleys];
                      if (v < b && q[v] < mSplitValleyFrac * std::min(q[a], q[b])) {
+                        ++mStatEvent[kSplit];
                         // share the valley strip between the two clusters in
                         // proportion to the two peak heights
                         const float wLeft = q[a] / (q[a] + q[b]);
@@ -147,11 +169,13 @@ Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollect
                         wStart = 1.f - wLeft;
                         a      = b;
                      }
-                     else if (q[b] > q[a]) {
-                        a = b;   // no split: keep the higher peak as reference
+                     else {
+                        ++mStatEvent[kNotSplit];
+                        if (q[b] > q[a]) a = b;   // no split: keep the higher peak as reference
                      }
                   }
                   segments.push_back({start, n - 1, wStart, 1.f});
+                  if (segments.size() > 1) ++mStatEvent[kSplitGroups];
                }
             }
 
@@ -225,6 +249,21 @@ Int_t StFstStripGroupClusterAlgo::doClustering(const StFstCollection &fstCollect
          } // strip groups
       } // r strip
    } // sensor
+
+   if (lastWedge) {
+      const Long64_t *e = mStatEvent, *t = mStatTotal;
+      ++mNEvents;
+      if (e[kSplit] > 0) ++mNEventsWithSplit;
+      for (int i = 0; i < kNSplitStat; ++i) mStatTotal[i] += e[i];
+      if (mPrintSplitStats)
+         LOG_INFO << "FstSplitStats event " << mNEvents << ": groups " << e[kGroups] << " cand " << e[kCand]
+                  << " valleys " << e[kValleys] << " split " << e[kSplit] << " notSplit " << e[kNotSplit]
+                  << " splitGroups " << e[kSplitGroups] << " | total: events " << mNEvents
+                  << " eventsWithSplit " << mNEventsWithSplit << " groups " << t[kGroups] << " cand " << t[kCand]
+                  << " valleys " << t[kValleys] << " split " << t[kSplit] << " notSplit " << t[kNotSplit]
+                  << " splitGroups " << t[kSplitGroups] << endm;
+      for (int i = 0; i < kNSplitStat; ++i) mStatEvent[i] = 0;
+   }
 
    return kStOk;
 }

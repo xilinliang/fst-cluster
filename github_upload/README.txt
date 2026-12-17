@@ -85,3 +85,16 @@ Not yet done
   * root4star run of bfc.C / the macros.
   * StFstHitMaker still truncates phi to int and sets no position error.
 The toy tests, stubs and data_test scripts stay in fst-cluster/ (not part of the push).
+
+Split counters (2026-12-17): 0005-StFstStripGroupClusterAlgo-split-counters.patch
+  Diagnostic only: the clusters do not change (100-event check: identical output).
+  Adds one LOG_INFO line per event, "FstSplitStats event N: ... | total: ...", with
+  seeded strip groups, groups with >= 2 seed peaks, valleys tested / split / not split,
+  groups cut at least once, events with >= 1 split. The last such line in a log is the
+  job total. setPrintSplitStats(false) turns it off.
+  On a branch that already has 0001 (and 0004 if needed):
+    git apply $UP/0005-StFstStripGroupClusterAlgo-split-counters.patch
+    git add StRoot/StFstClusterMaker
+    git commit -F $UP/COMMIT_MSG_0005.txt
+    cons
+  Or copy tree/StRoot/StFstClusterMaker/StFstStripGroupClusterAlgo.* over the branch files.

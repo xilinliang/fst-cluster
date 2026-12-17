@@ -1,0 +1,9 @@
+StFstStripGroupClusterAlgo: count valley splits per event
+
+Diagnostic counters only; the clusters are unchanged (checked on 100 events).
+After the last wedge of each event one LOG_INFO line "FstSplitStats event N: ..."
+gives the event's counts and running totals: seeded strip groups, groups with
+>= 2 seed peaks (split tried), valleys tested, valleys split / not split, groups
+cut at least once, events with >= 1 split. setPrintSplitStats(false) turns the
+line off; getSplitStat(), getNEvents(), getNEventsWithSplit(), printSplitStats()
+give the totals.

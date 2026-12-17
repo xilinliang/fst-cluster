@@ -30,4 +30,8 @@ g++ -std=c++11 -Itoy_stubs -I. test_scanradius.cxx StFstScanRadiusClusterAlgo.cx
 
 - Toy tests pass; both algorithms compile against the real StEvent/StFstUtil headers.
 - On st_fwd_23072034_raw_5500027 (100 events) the original algorithm reproduces the MuDst FstHits 8800/8800.
+- Split counters (2026-12-17): `StFstStripGroupClusterAlgo` prints one `FstSplitStats event N: ...` line per event
+  (this event and running totals: strip groups, split candidates, valleys split / not split). Clusters unchanged.
+  On the 100-event file: 10534 strip groups, 166 with >= 2 seed peaks, 457 valleys tested, 31 split, 426 not split,
+  25 events with a split. Summarise a log with: `grep "FstSplitStats event" log | tail -1`
 - Not yet built with cons in star-sw or run in root4star.
